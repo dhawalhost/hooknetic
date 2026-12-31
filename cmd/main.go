@@ -1,15 +1,73 @@
 package main
 
 import (
-	"fmt"
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"sync"
+	"syscall"
+	"time"
 
+	"github.com/dhawalhost/hooknetic/config"
+	"github.com/dhawalhost/hooknetic/delivery"
+	"github.com/dhawalhost/hooknetic/handlers"
+	"github.com/dhawalhost/hooknetic/monitor"
+	"github.com/dhawalhost/hooknetic/repository"
 	"github.com/dhawalhost/hooknetic/routes"
+	"github.com/dhawalhost/hooknetic/utility"
 	"github.com/gin-gonic/gin"
 )
 
 func main() {
-	fmt.Println("golang")
-	r := gin.Default()
-	routes.SetupRoutes(r)
-	r.Run(":8080")
+	if err := run(); err != nil {
+		slog.Error("hooknetic stopped", "error", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	store, err := repository.Open(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	defer store.DB.Close()
+	vault, err := utility.NewVault(cfg.SecretKey)
+	if err != nil {
+		return err
+	}
+	gin.SetMode(gin.ReleaseMode)
+	r := gin.New()
+	// Gin's request logger is left out because ingest and confirm URLs contain secrets.
+	r.Use(gin.Recovery())
+	routes.SetupRoutes(r, &handlers.API{Store: store, Vault: vault, Config: cfg})
+	srv := &http.Server{Addr: cfg.Addr, Handler: r, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute}
+
+	var wg sync.WaitGroup
+	wg.Go(func() { delivery.New(store, vault, cfg.PublicURL, cfg.Workers, cfg.AllowPrivate).Run(ctx) })
+	wg.Go(func() { monitor.New(store, vault, cfg.RetentionDays).Run(ctx) })
+	failed := make(chan error, 1)
+	go func() { failed <- srv.ListenAndServe() }()
+	slog.Info("hooknetic listening", "addr", cfg.Addr)
+	select {
+	case err = <-failed:
+		stop()
+	case <-ctx.Done():
+		c, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		err = srv.Shutdown(c)
+	}
+	wg.Wait()
+	if errors.Is(err, http.ErrServerClosed) {
+		return nil
+	}
+	return err
 }
