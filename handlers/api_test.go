@@ -478,3 +478,22 @@ func TestPrivateAddressesAreBlocked(t *testing.T) {
 		}
 	}
 }
+
+func TestDashboardAndEventCounts(t *testing.T) {
+	r := start(t)
+	res, err := http.Get(r.url + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != 200 || !strings.Contains(res.Header.Get("Content-Security-Policy"), "script-src 'self'") {
+		t.Fatalf("dashboard: %d %v", res.StatusCode, res.Header)
+	}
+	s := newSink(t, ok)
+	r.endpoint(M{"customer": "acme", "url": s.URL})
+	r.call("POST", "/v1/events", M{"customer": "acme", "type": "t", "data": 1}, 202)
+	eventually(t, "delivery count", func() bool {
+		d, _ := r.call("GET", "/v1/events", nil, 200)["data"].([]any)[0].(M)["deliveries"].(M)
+		return d["succeeded"] == 1.0
+	})
+}

@@ -19,7 +19,8 @@ customers, and find the ones that went missing. One Go binary and Postgres.
     for k in POSTGRES_PASSWORD HOOKENTO_SECRET_KEY HOOKENTO_ADMIN_TOKEN; do echo "$k=$(openssl rand -hex 32)"; done > .env
     docker compose up --build
 
-Keep `.env`: the database password and encryption key have to stay the same between runs. Then create a project:
+Keep `.env`: the database password and encryption key have to stay the same between runs. Open http://localhost:8080 for
+the dashboard and create a project with the admin token from `.env`, or use the API:
 
     . ./.env
     curl localhost:8080/admin/projects -H "Authorization: Bearer $HOOKENTO_ADMIN_TOKEN" -d '{"name":"demo"}'
@@ -79,7 +80,7 @@ All routes are in [`routes/routes.go`](routes/routes.go).
 
 ## Not built yet
 
-1. Dashboard, and an embeddable portal for customers to manage their own endpoints
+1. An embeddable portal for customers to manage their own endpoints
 2. Shopify and GitHub recovery without a manual reconcile call, and checks that subscriptions still exist
 3. Payload transformations and schema-change detection
 4. CLI to forward webhooks to localhost

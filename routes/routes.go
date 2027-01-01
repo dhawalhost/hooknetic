@@ -2,10 +2,15 @@ package routes
 
 import (
 	"github.com/dhawalhost/hookento/handlers"
+	"github.com/dhawalhost/hookento/web"
 	"github.com/gin-gonic/gin"
 )
 
 func SetupRoutes(r *gin.Engine, a *handlers.API) {
+	r.GET("/", web.File("index.html"))
+	for _, f := range []string{"app.js", "app.css", "icon.svg"} {
+		r.GET("/assets/"+f, web.File(f))
+	}
 	r.GET("/healthz", a.Health)
 	r.POST("/in/:token", a.Ingest)
 	r.POST("/confirm/:id/:sig", a.Confirm)
