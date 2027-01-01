@@ -29,9 +29,10 @@ func TestLicence(t *testing.T) {
 			t.Errorf("accepted %q", bad)
 		}
 	}
-	defer func() { PublicKey = "" }()
-	if s := Load(""); s.Limited(now) || s.View(now).State != "not_needed" {
-		t.Error("a build without a public key must not ask for a licence")
+	defer func(old string) { PublicKey = old }(PublicKey)
+	PublicKey = ""
+	if s := Load(key); !s.Limited(now) {
+		t.Error("a build without a public key must not accept any licence")
 	}
 	PublicKey = pub
 	s := Load(key)

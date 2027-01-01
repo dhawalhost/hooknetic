@@ -109,7 +109,7 @@ All routes are in [`internal/handler/routes.go`](internal/handler/routes.go). Re
 | `APP_RETENTION_DAYS` | `30` | |
 | `APP_OPEN_SIGNUP` | `false` | Lets anyone create an account. Otherwise people need an invitation or the admin token. |
 | `APP_FREE_EVENTS` | `0` | Monthly event limit for projects that users create. 0 means no limit. |
-| `APP_LICENSE` | | Licence key, for copies that need one |
+| `APP_LICENSE` | | Licence key. Without one, sending is limited to 1,000 events a month. |
 | `APP_ALLOW_PRIVATE` | `false` | Allows `http://` and private addresses. Development only. |
 | `APP_METRICS_ADDR` | | Serves Prometheus metrics at `/metrics` on a separate address, such as `:9090`. Keep it private. |
 
@@ -124,17 +124,22 @@ address. Raise one project's limit with `PATCH /admin/projects/{id}`.
 No email is sent yet, so addresses aren't verified. When someone forgets their password, check who they are, then make a
 one-hour link: `POST /admin/reset-links` with the admin token and `{"email":"..."}`.
 
-## Letting customers host it themselves
+Your own hosted copy needs a licence key too, or it stops sending after 1,000 events a month. Issue yourself one as below.
 
-1. Run `hookento license keys` once (`go build ./cmd/hookento`). Keep the private key secret and backed up.
-2. Build the copy you give out with the public key:
-   `docker build --build-arg LICENSE_PUBLIC_KEY=... -t hookento .`
-3. For each customer, run `HOOKENTO_LICENSE_PRIVATE_KEY=... hookento license issue -customer "Acme" -days 365`.
-4. They set the result as `APP_LICENSE` and restart.
+## Licence keys
 
-Keys are checked on the customer's own server and nothing is sent anywhere, so a key can't be cancelled before it
-expires. After expiry there are 14 days of grace. Without a current key, sending is limited to 1,000 events a month, and
-receiving, forwarding and recovery carry on.
+Every copy of Hookento checks for a licence key. Set up once:
+
+1. Run `go run ./cmd/hookento license keys -private ~/hookento-private.key`. Back that file up somewhere safe, and never commit it.
+2. Put the public key it prints in `internal/license/public.key`, and commit that.
+
+Then, for each customer who self-hosts:
+
+    go run ./cmd/hookento license issue -private ~/hookento-private.key -customer "Acme" -days 365
+
+They set the result as `APP_LICENSE` and restart. Keys are checked on the customer's own server and nothing is sent anywhere,
+so a key can't be cancelled before it expires. After expiry there are 14 days of grace. Without a current key, sending is
+limited to 1,000 events a month, and receiving, forwarding and recovery carry on.
 
 ## Guarantees and limits
 
@@ -160,3 +165,9 @@ receiving, forwarding and recovery carry on.
     TEST_DATABASE_URL=postgres://... go test -race ./...
 
 The tests empty the database they are pointed at.
+
+## Licence
+
+Hookento is source-available under the [Elastic License 2.0](LICENSE). You can read, change and run it. You can't offer it to
+others as a hosted or managed service, and you can't remove or get around the licence key check. Versions released before this
+change stay under MIT; see [NOTICE](NOTICE).

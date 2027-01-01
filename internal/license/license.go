@@ -6,6 +6,7 @@ package license
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	_ "embed" // for public.key
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -15,12 +16,12 @@ import (
 	"github.com/dhawalhost/hookento/internal/security"
 )
 
-// PublicKey is set when building a release:
-//
-//	go build -ldflags "-X github.com/dhawalhost/hookento/internal/license.PublicKey=..." ./cmd/server
-//
-// Without it the build asks for no licence, which suits development and your own hosting.
-var PublicKey string
+//go:embed public.key
+var embedded string
+
+// PublicKey checks every licence key. It comes from public.key, which holds the public
+// half of the vendor's key pair.
+var PublicKey = strings.TrimSpace(embedded)
 
 const (
 	prefix = "hkl_"
@@ -77,7 +78,7 @@ func Parse(public, key string) (l License, err error) {
 	return l, json.Unmarshal(b, &l)
 }
 
-// Status describes an install. A nil *Status needs no licence.
+// Status describes an install.
 type Status struct {
 	license License
 	problem string
@@ -85,11 +86,11 @@ type Status struct {
 
 // Load reads the licence an install was started with.
 func Load(key string) *Status {
-	if PublicKey == "" {
-		return nil
-	}
 	if key == "" {
 		return &Status{problem: "No licence key is set."}
+	}
+	if PublicKey == "" {
+		return &Status{problem: "This build can't check licence keys, because internal/license/public.key is empty."}
 	}
 	l, err := Parse(PublicKey, key)
 	if err != nil {
@@ -100,7 +101,7 @@ func Load(key string) *Status {
 
 // View is a licence's state, for people to read.
 type View struct {
-	State    string     `json:"state"` // not_needed, active, grace, expired or missing
+	State    string     `json:"state"` // active, grace, expired or missing
 	Customer string     `json:"customer,omitempty"`
 	Expires  *time.Time `json:"expires,omitempty"`
 	Problem  string     `json:"problem,omitempty"`
@@ -108,9 +109,6 @@ type View struct {
 
 // View describes the licence at a point in time.
 func (s *Status) View(now time.Time) View {
-	if s == nil {
-		return View{State: "not_needed"}
-	}
 	if s.problem != "" {
 		return View{State: "missing", Problem: s.problem}
 	}

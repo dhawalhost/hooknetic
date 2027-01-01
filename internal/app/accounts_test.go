@@ -151,8 +151,8 @@ func TestProjectRoles(t *testing.T) {
 func TestHostedAndLicensedModes(t *testing.T) {
 	r := start(t)
 	pub, priv, _ := license.NewKeys()
+	defer func(old string) { license.PublicKey = old }(license.PublicKey)
 	license.PublicKey = pub
-	defer func() { license.PublicKey = "" }()
 	r.cfg.OpenSignup, r.cfg.FreeEvents = true, 50
 	serve := func(key string) {
 		r.cfg.LicenseKey = key

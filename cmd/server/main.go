@@ -58,7 +58,7 @@ func run() error {
 	}
 
 	a := app.New(cfg, db, log)
-	if v := a.License.View(time.Now()); v.State != "not_needed" && v.State != "active" {
+	if v := a.License.View(time.Now()); v.State != "active" {
 		log.Warn("licence needs attention; webhooks are still received", zap.String("state", v.State), zap.String("problem", v.Problem))
 	}
 
