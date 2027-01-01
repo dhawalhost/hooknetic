@@ -56,6 +56,8 @@ type Event struct {
 	Body        []byte            `db:"body" json:"-"`
 	Recovered   bool              `db:"recovered" json:"recovered"`
 	ReceivedAt  time.Time         `db:"received_at" json:"received_at"`
+	// Deliveries counts deliveries by status. Only set when listing events.
+	Deliveries map[string]int `db:"-" json:"deliveries,omitempty"`
 }
 
 type Delivery struct {

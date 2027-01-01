@@ -402,6 +402,18 @@ func (a *API) SendEvent(c *gin.Context) {
 
 func (a *API) ListEvents(c *gin.Context) {
 	list, err := a.Store.Events(c, project(c), c.Query("source_id"), c.Query("customer"), c.Query("type"), c.Query("before"), limit(c))
+	if err != nil {
+		reply(c, 0, nil, err)
+		return
+	}
+	ids := make([]string, len(list))
+	for i, e := range list {
+		ids[i] = e.ID
+	}
+	counts, err := a.Store.DeliveryCounts(c, ids)
+	for i := range list {
+		list[i].Deliveries = counts[list[i].ID]
+	}
 	reply(c, 200, gin.H{"data": list}, err)
 }
 

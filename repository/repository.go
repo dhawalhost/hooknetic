@@ -256,6 +256,25 @@ func (s *Store) Event(ctx context.Context, project, id string) (models.Event, er
 	return one[models.Event](ctx, s, `SELECT `+eventCols+` FROM events WHERE project_id=$1 AND id=$2`, project, id)
 }
 
+// DeliveryCounts returns deliveries per status for each event.
+func (s *Store) DeliveryCounts(ctx context.Context, events []string) (map[string]map[string]int, error) {
+	rows, err := s.DB.Query(ctx, `SELECT event_id,status,count(*) FROM deliveries WHERE event_id=ANY($1) GROUP BY 1,2`, events)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]map[string]int{}
+	var id, status string
+	var n int
+	_, err = pgx.ForEachRow(rows, []any{&id, &status, &n}, func() error {
+		if out[id] == nil {
+			out[id] = map[string]int{}
+		}
+		out[id][status] = n
+		return nil
+	})
+	return out, err
+}
+
 // MissingExternalIDs returns the given provider IDs that this source never received.
 func (s *Store) MissingExternalIDs(ctx context.Context, source models.Source, ids []string) (map[string]bool, error) {
 	rows, err := s.DB.Query(ctx, `SELECT DISTINCT x FROM unnest($3::text[]) x WHERE NOT EXISTS (SELECT 1 FROM events
@@ -410,7 +429,7 @@ func (s *Store) Finish(ctx context.Context, j models.Job, o Outcome) error {
 	case o.Gone:
 		return s.OpenIssue(ctx, j.ProjectID, "endpoint_gone", j.EndpointID, j.URL+" answered 410 Gone. The endpoint is paused and its events are being kept.")
 	case exhausted:
-		return s.OpenIssue(ctx, j.ProjectID, "delivery_failed", j.EndpointID, fmt.Sprintf("Delivery %s used all %d attempts. Replay it once the endpoint is fixed.", j.ID, j.MaxAttempts))
+		return s.OpenIssue(ctx, j.ProjectID, "delivery_failed", j.EndpointID, fmt.Sprintf("Delivery %s gave up after %d failed attempt(s). Replay it once the endpoint is fixed.", j.ID, j.MaxAttempts))
 	case failures == holdAfter:
 		return s.OpenIssue(ctx, j.ProjectID, "endpoint_failing", j.EndpointID, fmt.Sprintf("%d failures in a row at %s. Deliveries are slowed down until it recovers.", failures, j.URL))
 	}
