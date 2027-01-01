@@ -3,7 +3,9 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 go build -trimpath -o /hookento ./cmd
+# Set this for copies you give to self-hosting customers, so that they need a licence key.
+ARG LICENSE_PUBLIC_KEY=""
+RUN CGO_ENABLED=0 go build -trimpath -ldflags "-X github.com/dhawalhost/hookento/license.PublicKey=$LICENSE_PUBLIC_KEY" -o /hookento ./cmd
 
 FROM gcr.io/distroless/static:nonroot
 COPY --from=build /hookento /hookento

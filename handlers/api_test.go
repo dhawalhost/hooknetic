@@ -52,7 +52,7 @@ func start(t *testing.T) *rig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.DB.Exec(ctx, `TRUNCATE projects CASCADE`); err != nil {
+	if _, err := st.DB.Exec(ctx, `TRUNCATE projects, users, login_failures CASCADE`); err != nil {
 		t.Fatal(err)
 	}
 	v, _ := utility.NewVault("test-secret-test-secret-test-secret")

@@ -1,21 +1,43 @@
 import { $, ago, btn, close, confirmDialog, copyRow, dlg, field, formDialog, h, hooks, open, run, summary, toast, track, when } from './ui.js';
 const app = $('#app');
 
-let key = sessionStorage.getItem('hk') || '';
+// Signed in either as a user, with a cookie this script can't read, or with one project's API key.
+let key = sessionStorage.getItem('hk') || '', me = null, project = '';
+const signedIn = () => key || (me && project);
+const remember = (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch { /* only a convenience */ } };
 let names = { endpoints: {}, sources: {} };
 
 async function api(method, path, body, token = key) {
+  const headers = token ? { Authorization: 'Bearer ' + token } : { 'X-Hookento-Project': project || '-' };
   let res;
   try {
-    res = await fetch(path, { method, headers: { Authorization: 'Bearer ' + token }, body: body && JSON.stringify(body) });
+    res = await fetch(path, { method, headers, body: body && JSON.stringify(body) });
   } catch { throw new Error("Can't reach Hookento. Check that the service is running."); }
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && token === key && key) { signOut(); throw new Error('That API key no longer works. Sign in again.'); }
+  if (res.status === 401 && !token && me) { me = null; login(); throw new Error('You were signed out. Sign in again.'); }
   if (!res.ok) throw new Error(data.error || 'Request failed with status ' + res.status);
   return data;
 }
 
-function signOut() { sessionStorage.removeItem('hk'); key = ''; if (dlg.open) dlg.close(); login(); }
+async function signOut() {
+  if (!key) await api('POST', '/auth/signout').catch(() => {});
+  sessionStorage.removeItem('hk'); key = ''; me = null; project = '';
+  if (dlg.open) dlg.close();
+  history.replaceState(null, '', '/'); login();
+}
+// Loads the signed-in user. Returns false when there isn't one.
+async function loadMe(pick) {
+  const res = await fetch('/auth/me', { headers: { 'X-Hookento-Project': '-' } });
+  if (res.status === 401) return false;
+  if (!res.ok) throw new Error("Can't load your account. Try again in a moment.");
+  me = await res.json();
+  let want = pick || project;
+  try { want = want || localStorage.getItem('hkp'); } catch { /* only a convenience */ }
+  project = (me.projects.find(p => p.id === want) || me.projects[0])?.id || '';
+  return true;
+}
+const myRole = () => key ? 'owner' : me?.projects.find(p => p.id === project)?.role;
 
 const list = s => s.split(',').map(x => x.trim()).filter(Boolean);
 function parseFilter(s) {
@@ -29,25 +51,54 @@ function parseFilter(s) {
 }
 
 // --- sign in ---
-function login() {
+let screen = 0, options;
+async function login(mode) {
+  const mine = ++screen, [page, token] = location.hash.replace(/^#\/?/, '').split('/');
+  const invite = page === 'join' ? token : '', reset = page === 'reset' ? token : '';
+  // Loaded once, so switching forms is instant and can't wipe what someone has started typing.
+  if (!options) {
+    const o = await fetch('/auth/options').then(r => r.json()).catch(() => ({}));
+    options ||= o;
+    if (mine !== screen) return;
+  }
+  mode = reset ? 'reset' : mode || (invite ? 'signup' : 'signin');
   const err = h('p.err', { role: 'alert', hidden: true });
-  const attempt = fn => async e => { e.preventDefault(); err.hidden = true; try { await fn(new FormData(e.target)); } catch (x) { err.textContent = x.message; err.hidden = false; } };
-  const enter = k => { key = k; sessionStorage.setItem('hk', k); render(); };
+  const attempt = fn => async e => {
+    e.preventDefault(); err.hidden = true;
+    const b = e.target.querySelector('[type=submit]'); b.disabled = true;
+    try { await fn(Object.fromEntries(new FormData(e.target))); } catch (x) { err.textContent = x.message; err.hidden = false; } finally { b.disabled = false; }
+  };
+  const enter = async () => { history.replaceState(null, '', '/'); await loadMe(); render(); };
+  const email = { name: 'email', label: 'Email', type: 'email', required: true };
+  const password = { name: 'password', label: 'Password', type: 'password', required: true };
+  const fresh = { ...password, hint: 'At least 10 characters.' };
+  const submit = t => h('button.btn.main', { type: 'submit' }, t);
+  const form = {
+    signin: () => h('form', { onsubmit: attempt(async f => {
+      await api('POST', '/auth/signin', f, ''); if (invite) await api('POST', '/auth/join', { invite }, ''); await enter();
+    }) }, field(email), field(password), submit(invite ? 'Sign in and join' : 'Sign in')),
+    signup: () => h('form', { onsubmit: attempt(async f => { await api('POST', '/auth/signup', { ...f, invite }, ''); await enter(); }) },
+      field(email), field(fresh), !invite && !options.open_signup && field({ name: 'admin_token', label: 'Admin token', type: 'password', required: true, hint: 'The HOOKENTO_ADMIN_TOKEN value the service was started with. Or ask a project owner for an invitation link.' }),
+      submit(invite ? 'Create account and join' : 'Create account')),
+    reset: () => h('form', { onsubmit: attempt(async f => { await api('POST', '/auth/reset', { ...f, token: reset }, ''); await enter(); }) }, field({ ...fresh, label: 'New password' }), submit('Save password and sign in'))
+  }[mode]();
   app.replaceChildren(h('div.login', null,
-    h('div.brand', null, h('img', { src: '/assets/icon.svg', alt: '' }), 'Hookento'), err,
-    h('form', { onsubmit: attempt(async f => { const k = f.get('key').trim(); await api('GET', '/v1/stats', null, k); enter(k); }) },
-      field({ name: 'key', label: 'Project API key', type: 'password', required: true, hint: 'Starts with hk_. It is forgotten when you close this tab.' }),
-      h('button.btn.main', { type: 'submit' }, 'Open project')),
-    h('details', null, h('summary', null, 'Create a new project'),
-      h('form', {
-        onsubmit: attempt(async f => {
-          const p = await api('POST', '/admin/projects', { name: f.get('name').trim() }, f.get('admin').trim());
-          open(h('h2', null, 'Save your API key'), h('p', null, 'This is the only time it is shown. You need it to sign in and to call the API.'), copyRow(p.api_key),
-            h('div.acts', null, btn('I saved it, open project', () => { close(); enter(p.api_key); }, '.main')));
-        })
-      }, field({ name: 'name', label: 'Project name', required: true }),
-        field({ name: 'admin', label: 'Admin token', type: 'password', required: true, hint: 'The HOOKENTO_ADMIN_TOKEN value the service was started with.' }),
-        h('button.btn', { type: 'submit' }, 'Create project')))));
+    h('div.brand', null, h('img', { src: '/assets/icon.svg', alt: '' }), 'Hookento'),
+    invite && h('p', null, "You've been invited to a project."), err, form,
+    mode !== 'reset' && h('p.switch', null, mode === 'signin' ? 'New here? ' : 'Already have an account? ', h('button.link', { type: 'button', onclick: () => login(mode === 'signin' ? 'signup' : 'signin') }, mode === 'signin' ? 'Create an account' : 'Sign in')),
+    mode === 'signin' && !invite && h('details', null, h('summary', null, 'Use a project API key instead'),
+      h('form', { onsubmit: attempt(async f => { const k = f.key.trim(); await api('GET', '/v1/stats', null, k); key = k; sessionStorage.setItem('hk', k); render(); }) },
+        field({ name: 'key', label: 'Project API key', type: 'password', required: true, hint: 'A full or read-only key. It is forgotten when you close this tab.' }), h('button.btn', { type: 'submit' }, 'Open project')))));
+}
+function projectDialog() {
+  formDialog('Create project', [{ name: 'name', label: 'Project name', required: true, placeholder: 'My store' }], 'Create project', async v => {
+    const r = await api('POST', '/auth/projects', v, ''); await loadMe(r.id); remember('hkp', project); close(); location.hash = '#/'; render();
+  });
+}
+function firstProject() {
+  app.replaceChildren(h('div.login', null, h('div.brand', null, h('img', { src: '/assets/icon.svg', alt: '' }), 'Hookento'),
+    h('h1', null, 'Create your first project'), h('p', null, 'A project holds its own sources, endpoints and events. Use one for each app or environment.'),
+    h('div.acts', null, btn('Create project', projectDialog, '.main'), btn('Sign out', signOut))));
 }
 
 // --- shared pieces ---
@@ -239,14 +290,34 @@ async function issuesPage(q) {
 
 const roles = { full: 'Full access', send: 'Send events only', read: 'Read only' };
 async function settingsPage() {
-  const [keys, u] = await Promise.all([api('GET', '/v1/keys'), api('GET', '/v1/usage')]);
+  const [keys, u, members, lic] = await Promise.all([api('GET', '/v1/keys'), api('GET', '/v1/usage'), api('GET', '/v1/members'), api('GET', '/v1/license')]);
+  const owner = myRole() === 'owner', day = t => new Date(t).toLocaleDateString();
   const total = u.received + u.sent;
-  return [head('Settings', btn('Create API key', keyDialog, '.main')),
+  return [head('Settings'),
+    lic.state !== 'not_needed' && [h('h2', null, 'Licence'), h('p' + ({ active: '', grace: '.wait' }[lic.state] ?? '.bad'), null, { active: () => `Licensed to ${lic.customer} until ${day(lic.expires)}.`, grace: () => `The licence for ${lic.customer} expired on ${day(lic.expires)}. Renew it soon: two weeks after that date, sending is limited.`, expired: () => `The licence for ${lic.customer} expired on ${day(lic.expires)}. Sending is limited, but webhooks are still received.`, missing: () => `${lic.problem} Sending is limited, but webhooks are still received.` }[lic.state]())],
     h('h2', null, 'Usage this month'), h('p.counts', null, h('span', null, h('b', null, u.received.toLocaleString()), 'received'), h('span', null, h('b', null, u.sent.toLocaleString()), 'sent')),
     h('p.soft', null, u.monthly_limit ? `${total.toLocaleString()} of ${u.monthly_limit.toLocaleString()} events used. At the limit, sending stops but webhooks are still received.` : 'No monthly limit.'),
-    h('h2', null, 'API keys'), h('ul.rows', null, keys.data.filter(k => !k.revoked_at).map(k => h('li', null, h('div.item', null,
+    (owner || members.data.length > 0) && [h('div.head.sub', null, h('h2', null, 'People'), owner && btn('Invite someone', inviteDialog)), !members.data.length && h('p.soft', null, 'Nobody has an account in this project yet, only API keys.'), h('ul.rows', null, members.data.map(m => h('li', null, h('div.item', null,
+      h('div', null, h('strong', null, m.email), h('span.tag', null, people[m.role]), me?.user.id === m.id && h('span.tag', null, 'You')),
+      owner && h('div.acts', null, btn('Change role', () => roleDialog(m)), btn('Remove', () => confirmDialog('Remove ' + m.email + '?', 'They lose access to this project right away.', 'Remove person', async () => { await api('DELETE', '/v1/members/' + m.id); if (me?.user.id === m.id) { await loadMe(); } }), '.danger'))))))],
+    h('div.head.sub', null, h('h2', null, 'API keys'), owner && btn('Create API key', keyDialog)), !keys.data.some(k => !k.revoked_at) && h('p.soft', null, 'No keys yet. Your code needs one to send events.'), h('ul.rows', null, keys.data.filter(k => !k.revoked_at).map(k => h('li', null, h('div.item', null,
       h('div', null, h('strong', null, k.name), h('span.tag', null, roles[k.role]), h('p.soft', null, 'Created ', when(k.created_at))),
-      h('div.acts', null, btn('Revoke', () => confirmDialog('Revoke ' + k.name + '?', "Anything using this key stops working right away. This can't be undone.", 'Revoke key', () => api('DELETE', '/v1/keys/' + k.id)), '.danger'))))))];
+      owner && h('div.acts', null, btn('Revoke', () => confirmDialog('Revoke ' + k.name + '?', "Anything using this key stops working right away. This can't be undone.", 'Revoke key', () => api('DELETE', '/v1/keys/' + k.id)), '.danger')))))),
+    me && !key && [h('h2', null, 'Your account'), h('p', null, me.user.email), btn('Change password', passwordDialog)]];
+}
+const people = { owner: 'Owner', member: 'Member', viewer: 'View only' };
+const roleField = value => ({ name: 'role', label: 'Role', type: 'select', value, options: Object.entries(people), hint: 'Owners manage people and API keys. Members do everything else. View only can look but not change anything.' });
+function inviteDialog() {
+  formDialog('Invite someone', [roleField('member')], 'Create invitation', async v => {
+    const r = await api('POST', '/v1/invites', v);
+    open(h('h2', null, 'Send them this link'), h('p', null, 'It works once, for whoever opens it first, and expires in 7 days.'), copyRow(r.url), h('div.acts', null, btn('Done', close, '.main')));
+  });
+}
+function roleDialog(m) {
+  formDialog('Change role for ' + m.email, [roleField(m.role)], 'Save role', async v => { await api('PATCH', '/v1/members/' + m.id, v); if (me) await loadMe(); close(); await render(); });
+}
+function passwordDialog() {
+  formDialog('Change password', [{ name: 'current', label: 'Current password', type: 'password', required: true }, { name: 'new', label: 'New password', type: 'password', required: true, hint: 'At least 10 characters. Other devices are signed out.' }], 'Change password', async v => { await api('POST', '/auth/password', v); close(); toast('Password changed'); });
 }
 function keyDialog() {
   formDialog('Create API key', [{ name: 'name', label: 'Name', required: true, placeholder: 'Checkout service' }, { name: 'role', label: 'What can it do?', type: 'select', value: 'send', options: Object.entries(roles) }], 'Create key', async v => {
@@ -259,7 +330,14 @@ function keyDialog() {
 const pages = { '': ['Overview', overview], events: ['Events', eventsPage], endpoints: ['Endpoints', endpointsPage], sources: ['Sources', sourcesPage], issues: ['Issues', issuesPage], settings: ['Settings', settingsPage] };
 let turn = 0;
 async function render() {
-  if (!key) return login();
+  const link = /^#\/(join|reset)\//.exec(location.hash);
+  if (link && !(link[1] === 'join' && me)) { key = ''; if (link[1] === 'join' && !me) await loadMe().catch(() => {}); if (!me || link[1] === 'reset') return login(); }
+  if (link && me) {
+    const invite = location.hash.split('/')[2]; history.replaceState(null, '', '/');
+    try { await api('POST', '/auth/join', { invite }, ''); await loadMe(); toast('You joined the project'); } catch (e) { toast(e.message); }
+  }
+  if (!key && !me) { try { if (!await loadMe()) return login(); } catch (e) { return login(); } }
+  if (!key && !project) return firstProject();
   const mine = ++turn, [path, query] = location.hash.replace(/^#\/?/, '').split('?'), [page, id] = path.split('/');
   const known = pages[page] ? page : '';
   let body, open = [];
@@ -268,10 +346,10 @@ async function render() {
     open = iss.data;
     body = page === 'events' && id ? await eventPage(id) : await pages[known][1](new URLSearchParams(query));
   } catch (e) {
-    if (!key) return;
+    if (!signedIn()) return;
     body = [head("This page didn't load"), h('p.err', null, e.message === 'not found' ? "That item doesn't exist. It may have been deleted or passed its retention period." : e.message), btn('Try again', render)];
   }
-  if (mine !== turn || !key) return; // a newer render has started
+  if (mine !== turn || !signedIn()) return; // a newer render has started
   const main = h('main', null, body), old = app.querySelector('main');
   const keep = old && old.dataset.at === location.hash;
   const opened = keep ? [...old.querySelectorAll('details')].map(d => d.open) : [];
@@ -279,6 +357,8 @@ async function render() {
   main.querySelectorAll('details').forEach((d, i) => { d.open = !!opened[i]; });
   const y = scrollY;
   app.replaceChildren(h('div.shell', null, h('nav.side', { 'aria-label': 'Main' }, h('div.brand', null, h('img', { src: '/assets/icon.svg', alt: '' }), 'Hookento'),
+    me && !key && h('div.pick', null, h('select', { 'aria-label': 'Project', onchange: e => { if (e.target.value === '+') { e.target.value = project; return projectDialog(); } project = e.target.value; remember('hkp', project); e.target.blur(); location.hash === '#/' || !location.hash ? render() : location.hash = '#/'; } },
+      me.projects.map(p => h('option', { value: p.id, selected: p.id === project }, p.name)), h('option', { value: '+' }, 'Create project…'))),
     Object.entries(pages).map(([k, [t]]) => h('a', { href: '#/' + k, 'aria-current': k === known && 'page' }, t, k === 'issues' && open.length > 0 && h('span.badge', null, String(open.length)))),
     h('button.out', { type: 'button', onclick: signOut }, 'Sign out')), main));
   document.title = pages[known][0] + ' | Hookento';
@@ -288,7 +368,7 @@ addEventListener('hashchange', render);
 hooks.render = render;
 // Refresh in place, but never under someone who is using the page.
 setInterval(() => {
-  const busy = dlg.open || document.hidden || !key || (document.activeElement && document.activeElement !== document.body) || String(getSelection());
+  const busy = dlg.open || document.hidden || !signedIn() || (document.activeElement && document.activeElement !== document.body) || String(getSelection());
   if (!busy) render();
 }, 5000);
 render();

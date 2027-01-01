@@ -64,7 +64,7 @@ func (m *Monitor) Tick(ctx context.Context) error {
 		return err
 	}
 	defer conn.Exec(context.WithoutCancel(ctx), `SELECT pg_advisory_unlock(727002)`)
-	return errors.Join(m.silence(ctx), m.Store.FlagUnconfirmed(ctx), m.poll(ctx), m.study(ctx), m.Store.FlagLimits(ctx), m.Store.Prune(ctx, m.RetentionDays))
+	return errors.Join(m.silence(ctx), m.Store.FlagUnconfirmed(ctx), m.poll(ctx), m.study(ctx), m.Store.FlagLimits(ctx), m.Store.PruneAccounts(ctx), m.Store.Prune(ctx, m.RetentionDays))
 }
 
 func (m *Monitor) silence(ctx context.Context) error {

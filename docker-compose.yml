@@ -16,5 +16,6 @@ services:
       PGPASSWORD: ${POSTGRES_PASSWORD}
       HOOKENTO_SECRET_KEY: ${HOOKENTO_SECRET_KEY:?set it in .env}
       HOOKENTO_ADMIN_TOKEN: ${HOOKENTO_ADMIN_TOKEN:?set it in .env}
+      HOOKENTO_LICENSE: ${HOOKENTO_LICENSE:-}
       HOOKENTO_ALLOW_PRIVATE: "true"
 volumes: {db: {}}

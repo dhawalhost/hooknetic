@@ -102,3 +102,10 @@ dialog .acts{justify-content:flex-end;margin-top:20px}
 main.solo{margin:0 auto;max-width:980px}
 .row.three{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) 120px}
 @media(max-width:800px){.row.three{grid-template-columns:minmax(0,1fr) auto}.row.three>:nth-child(2){text-align:left}}
+
+.head.sub{margin:36px 0 10px}.head.sub h2{margin:0}
+.pick{padding:0 2px 14px}.pick select{background:#21456a;color:#fff;border-color:#4d6c8b}
+.link{font:inherit;color:var(--link);background:none;border:0;padding:6px 0;cursor:pointer;text-decoration:underline}
+.switch{margin-top:18px}
+.login h1{margin-bottom:12px}
+@media(max-width:800px){.pick{width:100%;padding:0 2px 8px}}

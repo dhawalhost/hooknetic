@@ -13,7 +13,7 @@ customers, and find the ones that went missing. One Go binary and Postgres.
 | Deliver | Retries with backoff, `Retry-After`, per-endpoint rate limits, optional strict ordering, a hold on failing endpoints, private-network blocking. |
 | Recover | Single and bulk replay. Stripe, GitHub and Shopify orders are checked for events that never arrived; for any other sender, post its event list to `/reconcile`. |
 | Watch | Issues for webhooks removed or switched off at the sender, dropped event types, silent sources, changed payload formats, bad signatures, failing endpoints, and events accepted but never confirmed as processed. Alerts go out as webhooks. |
-| Manage | Dashboard, a portal your customers can use for their own endpoints, API keys with roles, monthly limits, and a command that forwards events to your machine. |
+| Manage | Dashboard with user accounts, project roles and invitations, a portal your customers can use for their own endpoints, API keys with roles, monthly limits, and a command that forwards events to your machine. |
 
 ## Run it
 
@@ -21,7 +21,7 @@ customers, and find the ones that went missing. One Go binary and Postgres.
     docker compose up --build
 
 Keep `.env`: the database password and encryption key have to stay the same between runs. Open http://localhost:8080 for
-the dashboard and create a project with the admin token from `.env`, or use the API:
+the dashboard and create an account with the admin token from `.env`. To use only the API instead:
 
     . ./.env
     curl localhost:8080/admin/projects -H "Authorization: Bearer $HOOKENTO_ADMIN_TOKEN" -d '{"name":"demo"}'
@@ -106,7 +106,30 @@ All routes are in [`routes/routes.go`](routes/routes.go).
 | `HOOKENTO_PUBLIC_URL` | `http://localhost:8080` | Used in ingest and confirm links |
 | `HOOKENTO_WORKERS` | `50` | Concurrent sends per instance |
 | `HOOKENTO_RETENTION_DAYS` | `30` | |
+| `HOOKENTO_OPEN_SIGNUP` | `false` | Lets anyone create an account. Otherwise people need an invitation or the admin token. |
+| `HOOKENTO_FREE_EVENTS` | `0` | Monthly event limit for projects that users create. 0 means no limit. |
+| `HOOKENTO_LICENSE` | | Licence key, for copies that need one |
 | `HOOKENTO_ALLOW_PRIVATE` | `false` | Allows `http://` and private addresses. Development only. |
+
+## Hosting it for customers
+
+Set `HOOKENTO_OPEN_SIGNUP=true`, `HOOKENTO_FREE_EVENTS` to your free tier, and `HOOKENTO_PUBLIC_URL` to an `https://`
+address. Raise one project's limit with `PATCH /admin/projects/{id}`.
+
+No email is sent yet, so addresses aren't verified. When someone forgets their password, check who they are, then make a
+one-hour link: `POST /admin/reset-links` with the admin token and `{"email":"..."}`.
+
+## Letting customers host it themselves
+
+1. Run `hookento license keys` once. Keep the private key secret and backed up.
+2. Build the copy you give out with the public key:
+   `docker build --build-arg LICENSE_PUBLIC_KEY=... -t hookento .`
+3. For each customer, run `HOOKENTO_LICENSE_PRIVATE_KEY=... hookento license issue -customer "Acme" -days 365`.
+4. They set the result as `HOOKENTO_LICENSE` and restart.
+
+Keys are checked on the customer's own server and nothing is sent anywhere, so a key can't be cancelled before it
+expires. After expiry there are 14 days of grace. Without a current key, sending is limited to 1,000 events a month, and
+receiving, forwarding and recovery carry on.
 
 ## Guarantees and limits
 
@@ -119,12 +142,13 @@ All routes are in [`routes/routes.go`](routes/routes.go).
 
 ## Not built yet
 
-1. User accounts, team roles and single sign-on. Access is by API key today.
-2. Billing
-3. SQS, Kafka and Pub/Sub destinations
-4. Client SDKs. Any Standard Webhooks library can verify what Hookento sends.
-5. Recreating a removed webhook at the sender. Hookento tells you, but only holds read access.
-6. Shopify recovery for anything other than orders
+1. Billing and paid plans
+2. Email: verifying addresses, sending invitations, self-service password resets
+3. Two-factor sign-in, single sign-on and an audit log
+4. SQS, Kafka and Pub/Sub destinations
+5. Client SDKs. Any Standard Webhooks library can verify what Hookento sends.
+6. Recreating a removed webhook at the sender. Hookento tells you, but only holds read access.
+7. Shopify recovery for anything other than orders
 
 ## Tests
 

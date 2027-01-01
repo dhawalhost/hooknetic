@@ -78,3 +78,22 @@ CREATE TABLE IF NOT EXISTS usage (
 CREATE TABLE IF NOT EXISTS shapes (
   source_id text NOT NULL REFERENCES sources ON DELETE CASCADE, type text NOT NULL,
   samples int NOT NULL, fields jsonb NOT NULL, PRIMARY KEY (source_id, type));
+
+CREATE TABLE IF NOT EXISTS users (
+  id text PRIMARY KEY, email text NOT NULL UNIQUE, password_hash bytea NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS sessions (
+  hash bytea PRIMARY KEY, user_id text NOT NULL REFERENCES users ON DELETE CASCADE, expires_at timestamptz NOT NULL);
+CREATE TABLE IF NOT EXISTS login_failures (
+  email_hash bytea NOT NULL, at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS login_failures_recent ON login_failures (email_hash, at);
+CREATE TABLE IF NOT EXISTS members (
+  project_id text NOT NULL REFERENCES projects ON DELETE CASCADE, user_id text NOT NULL REFERENCES users ON DELETE CASCADE,
+  role text NOT NULL CHECK (role IN ('owner','member','viewer')), created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (project_id, user_id));
+CREATE INDEX IF NOT EXISTS members_user ON members (user_id);
+-- One-time links: invitations to a project, and password resets.
+CREATE TABLE IF NOT EXISTS links (
+  hash bytea PRIMARY KEY, kind text NOT NULL CHECK (kind IN ('invite','reset')),
+  project_id text REFERENCES projects ON DELETE CASCADE, role text, user_id text REFERENCES users ON DELETE CASCADE,
+  expires_at timestamptz NOT NULL);

@@ -15,6 +15,11 @@ type Config struct {
 	SecretKey     string
 	Workers       int
 	RetentionDays int
+	// OpenSignup lets anyone create an account, for a hosted service.
+	OpenSignup bool
+	// FreeEvents is the monthly limit given to projects that users create. 0 means none.
+	FreeEvents int64
+	LicenseKey string
 	// AllowPrivate permits http:// and private-network endpoints. Local development only.
 	AllowPrivate bool
 }
@@ -37,6 +42,13 @@ func Load() (Config, error) {
 	if c.AllowPrivate, err = strconv.ParseBool(env("HOOKENTO_ALLOW_PRIVATE", "false")); err != nil {
 		return c, errors.New("HOOKENTO_ALLOW_PRIVATE must be true or false")
 	}
+	if c.OpenSignup, err = strconv.ParseBool(env("HOOKENTO_OPEN_SIGNUP", "false")); err != nil {
+		return c, errors.New("HOOKENTO_OPEN_SIGNUP must be true or false")
+	}
+	if c.FreeEvents, err = strconv.ParseInt(env("HOOKENTO_FREE_EVENTS", "0"), 10, 64); err != nil || c.FreeEvents < 0 {
+		return c, errors.New("HOOKENTO_FREE_EVENTS must be 0 or more")
+	}
+	c.LicenseKey = os.Getenv("HOOKENTO_LICENSE")
 	if c.DatabaseURL == "" {
 		return c, errors.New("DATABASE_URL is required")
 	}

@@ -43,7 +43,8 @@ func (s *Store) RevokeKey(ctx context.Context, project, id string) error {
 			return ErrNotFound
 		}
 		var left int
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM api_keys WHERE project_id=$1 AND role='full' AND revoked_at IS NULL`, project).Scan(&left); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM api_keys WHERE project_id=$1 AND role='full' AND revoked_at IS NULL)
+			+ (SELECT count(*) FROM members WHERE project_id=$1 AND role='owner')`, project).Scan(&left); err != nil {
 			return err
 		}
 		if left == 0 {

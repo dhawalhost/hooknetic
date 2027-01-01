@@ -15,6 +15,7 @@ import (
 	"github.com/dhawalhost/hookento/config"
 	"github.com/dhawalhost/hookento/delivery"
 	"github.com/dhawalhost/hookento/handlers"
+	"github.com/dhawalhost/hookento/license"
 	"github.com/dhawalhost/hookento/monitor"
 	"github.com/dhawalhost/hookento/repository"
 	"github.com/dhawalhost/hookento/routes"
@@ -25,11 +26,15 @@ import (
 func main() {
 	cmd := run
 	if len(os.Args) > 1 {
-		if os.Args[1] != "listen" {
-			fmt.Fprintln(os.Stderr, "usage: hookento            run the service\n       hookento listen     forward events to your machine (-h for options)")
+		switch os.Args[1] {
+		case "listen":
+			cmd = listen
+		case "license":
+			cmd = licenses
+		default:
+			fmt.Fprintln(os.Stderr, "usage: hookento            run the service\n       hookento listen     forward events to your machine (-h for options)\n       hookento license    create licence keys for customers who self-host")
 			os.Exit(2)
 		}
-		cmd = listen
 	}
 	if err := cmd(); err != nil {
 		slog.Error("hookento stopped", "error", err)
@@ -53,11 +58,15 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	lic := license.Load(cfg.LicenseKey)
+	if v := lic.View(time.Now()); v.State != "not_needed" && v.State != "active" {
+		slog.Warn("licence needs attention; webhooks are still received", "state", v.State, "problem", v.Problem)
+	}
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
 	// Gin's request logger is left out because ingest and confirm URLs contain secrets.
 	r.Use(gin.Recovery())
-	routes.SetupRoutes(r, &handlers.API{Store: store, Vault: vault, Config: cfg})
+	routes.SetupRoutes(r, &handlers.API{Store: store, Vault: vault, Config: cfg, License: lic})
 	srv := &http.Server{Addr: cfg.Addr, Handler: r, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute}
 
 	var wg sync.WaitGroup

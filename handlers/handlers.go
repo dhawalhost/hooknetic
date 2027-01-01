@@ -10,9 +10,11 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/dhawalhost/hookento/config"
+	"github.com/dhawalhost/hookento/license"
 	"github.com/dhawalhost/hookento/models"
 	"github.com/dhawalhost/hookento/monitor"
 	"github.com/dhawalhost/hookento/providers"
@@ -25,9 +27,10 @@ import (
 const maxBody = 5 << 20
 
 type API struct {
-	Store  *repository.Store
-	Vault  *utility.Vault
-	Config config.Config
+	Store   *repository.Store
+	Vault   *utility.Vault
+	Config  config.Config
+	License *license.Status
 }
 
 func fail(c *gin.Context, code int, msg string) { c.AbortWithStatusJSON(code, gin.H{"error": msg}) }
@@ -71,13 +74,22 @@ func limit(c *gin.Context) int {
 	return min(n, 200)
 }
 
+func (a *API) isAdmin(token string) bool {
+	return subtle.ConstantTimeCompare(utility.Hash(token), utility.Hash(a.Config.AdminToken)) == 1
+}
+
 func (a *API) RequireAdmin(c *gin.Context) {
-	if subtle.ConstantTimeCompare(utility.Hash(bearer(c)), utility.Hash(a.Config.AdminToken)) != 1 {
+	if !a.isAdmin(bearer(c)) {
 		fail(c, http.StatusUnauthorized, "invalid admin token")
 	}
 }
 
+// RequireKey accepts an API key, or a signed-in user of the dashboard.
 func (a *API) RequireKey(c *gin.Context) {
+	if c.GetHeader("Authorization") == "" {
+		a.requireMember(c)
+		return
+	}
 	id, role, err := a.Store.ProjectForKey(c, bearer(c))
 	if errors.Is(err, repository.ErrNotFound) {
 		fail(c, http.StatusUnauthorized, "invalid API key")
@@ -422,6 +434,17 @@ func (a *API) SendEvent(c *gin.Context) {
 	if u.Over() {
 		fail(c, http.StatusTooManyRequests, "this month's event limit is used up")
 		return
+	}
+	if a.License.Limited(time.Now()) {
+		n, err := a.Store.SentThisMonth(c)
+		if err != nil {
+			reply(c, 0, nil, err)
+			return
+		}
+		if n >= license.TrialSends {
+			fail(c, http.StatusPaymentRequired, "sending is limited without a current licence key; set HOOKENTO_LICENSE")
+			return
+		}
 	}
 	body, err := repository.Envelope(r.Type, r.Data)
 	if err != nil {
