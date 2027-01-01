@@ -37,6 +37,7 @@ encryption, password hashing, IDs and migrations.
   can't be lost in between. gokit's `jobqueue` runs on memory or Redis, and its `outbox` is for GORM.
 - **Signatures:** each sender signs differently, and customers get Standard Webhooks signatures. gokit's `webhook` has one format of its own.
 - **Outgoing requests:** the client refuses private addresses once DNS has resolved, so customers can't reach internal services.
-- **Request log:** records the route, such as `/in/{token}`. gokit's logs the full path, which here contains secrets.
+- **Request log:** records the route, such as `/in/{token}`. gokit's masks tokens only when a route matches, so a mistyped
+  address such as `/in/<token>/` would be logged in full.
 - **Sessions:** kept in Postgres so a password change can end them. gokit's `x/session` keeps them in memory or in the cookie.
 - **pgx, not GORM:** the queue depends on `SKIP LOCKED` and other Postgres features.

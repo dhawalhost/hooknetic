@@ -13,10 +13,10 @@ github.com/cespare/xxhash/v2 v2.3.0/go.mod h1:VGX0DQ3Q6kWi7AoAeZDth3/j3BFtOZR5XL
 github.com/davecgh/go-spew v1.1.0/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
 github.com/dgryski/go-rendezvous v0.0.0-20200823014737-9f7001d12a5f h1:lO4WD4F/rVNCu3HqELle0jiPLLBs70cWOduZpkS1E78=
 github.com/dgryski/go-rendezvous v0.0.0-20200823014737-9f7001d12a5f/go.mod h1:cuUVRXasLTGF7a8hSLbxyZXjz+1KgoB3wDUb6vlszIc=
-github.com/dhawalhost/gokit v0.11.0 h1:w8cRxSQa9Kiefu6hiRf9QkVeToAZU7uPmDM7nbuWrhA=
-github.com/dhawalhost/gokit v0.11.0/go.mod h1:0LfPTTRPm5hSMZ0yb0rYsUxXSpUBUuitaq4KEo5hGxY=
-github.com/dhawalhost/gokit/x v0.11.0 h1:b03WN5hMT0m1f4mA/lRxif+Opc/fojFY7uzGsV4L7uw=
-github.com/dhawalhost/gokit/x v0.11.0/go.mod h1:h2wwllnRSEck4KVmnMOtGgIQE7YUB/qpPsnSpDGapTw=
+github.com/dhawalhost/gokit v0.12.0 h1:SfVk7pjtUmcxOOdkLSk58ge1TLgDpRyCMO3owuLsh28=
+github.com/dhawalhost/gokit v0.12.0/go.mod h1:5Yy9EbMpOuzOMuQtGYVAq+dLcR1jdkk835IWnHr4K6Q=
+github.com/dhawalhost/gokit/x v0.12.0 h1:94aDm7VxDPSr55BpXilqq+/3KiTNSmqZvbYSs9owvwA=
+github.com/dhawalhost/gokit/x v0.12.0/go.mod h1:R2P0RRn16cd7CLXpN/YEPwgMm7DlOBBwqYcgBxmfxmk=
 github.com/frankban/quicktest v1.14.6 h1:7Xjx+VpznH+oBnejlPUj8oUpdxnVs4f8XU8WnHkI4W8=
 github.com/frankban/quicktest v1.14.6/go.mod h1:4ptaffx2x8+WTWXmUCuVU6aPUX1/Mz7zb5vbUoiM6w0=
 github.com/fsnotify/fsnotify v1.9.0 h1:2Ml+OJNzbYCTzsxtv8vKSFD9PbJjmhYF14k/jKC7S9k=

@@ -150,20 +150,6 @@ func snake(s string) string {
 	return b.String()
 }
 
-// writeList answers with a list. gokit's envelope drops an empty list, and clients
-// shouldn't have to tell "none" from "missing".
-func writeList[T any](w http.ResponseWriter, r *http.Request, data []T) error {
-	if data == nil {
-		data = []T{}
-	}
-	w.Header().Set("Content-Type", "application/json")
-	return json.NewEncoder(w).Encode(struct {
-		Success   bool   `json:"success"`
-		Data      []T    `json:"data"`
-		RequestID string `json:"request_id,omitempty"`
-	}{true, data, middleware.RequestIDFromContext(r.Context())})
-}
-
 func ok(w http.ResponseWriter, r *http.Request, status int, data any, err error) error {
 	if err != nil {
 		return err
@@ -176,7 +162,8 @@ func list[T any](w http.ResponseWriter, r *http.Request, data []T, err error) er
 	if err != nil {
 		return err
 	}
-	return writeList(w, r, data)
+	response.JSON(w, r, http.StatusOK, data)
+	return nil
 }
 
 func done(w http.ResponseWriter, err error) error {

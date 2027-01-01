@@ -3,8 +3,8 @@ module github.com/dhawalhost/hookento
 go 1.26.12
 
 require (
-	github.com/dhawalhost/gokit v0.11.0
-	github.com/dhawalhost/gokit/x v0.11.0
+	github.com/dhawalhost/gokit v0.12.0
+	github.com/dhawalhost/gokit/x v0.12.0
 	github.com/go-chi/chi/v5 v5.5.0
 	github.com/go-playground/validator/v10 v10.30.3
 	github.com/jackc/pgx/v5 v5.14.1

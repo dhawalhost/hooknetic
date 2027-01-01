@@ -78,8 +78,9 @@ func (a *App) Run(ctx context.Context) {
 	<-finished
 }
 
-// requestLog records each request by its route, such as /in/{token}. gokit's logger
-// records the full path, which here would write source and confirmation tokens to the log.
+// requestLog records each request by its route, such as /in/{token}. gokit's logger masks
+// tokens only when a route matches, so a mistyped address such as /in/<token>/ would be
+// logged in full.
 func requestLog(log *zap.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
