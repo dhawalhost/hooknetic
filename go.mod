@@ -72,3 +72,6 @@ require (
 	google.golang.org/grpc v1.84.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 )
+
+// Only gRPC tooling that Hookento never builds asks for this version, and it has known vulnerabilities.
+exclude github.com/go-jose/go-jose/v4 v4.1.4
