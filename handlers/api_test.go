@@ -356,7 +356,7 @@ func TestConfirmation(t *testing.T) {
 		}
 	}
 	time.Sleep(1200 * time.Millisecond)
-	if err := monitor.New(r.store, r.vault, 30).Tick(context.Background()); err != nil {
+	if err := monitor.New(r.store, r.vault, r.url, 30).Tick(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	list := r.call("GET", "/v1/issues", nil, 200)["data"].([]any)
@@ -394,8 +394,8 @@ func TestStripeRecoveryAndSilence(t *testing.T) {
 	if _, err := r.store.DB.Exec(ctx, `UPDATE sources SET created_at=now()-interval '1 day', last_event_at=now()-interval '1 hour'`); err != nil {
 		t.Fatal(err)
 	}
-	m := monitor.New(r.store, r.vault, 30)
-	m.Listers["stripe"] = providers.Stripe{Base: fake.URL, Client: http.DefaultClient}
+	m := monitor.New(r.store, r.vault, r.url, 30)
+	m.Connectors["stripe"] = providers.Stripe{Base: fake.URL, Client: http.DefaultClient}
 	for range 2 {
 		if err := m.Tick(ctx); err != nil {
 			t.Fatal(err)

@@ -1,20 +1,5 @@
-// Everything from the API is added as text, never as HTML.
-const $ = s => document.querySelector(s);
-const app = $('#app'), dlg = $('#dialog'), toastEl = $('#toast');
-
-function h(tag, props, ...kids) {
-  const [name, ...cls] = tag.split('.');
-  const el = document.createElement(name);
-  if (cls.length) el.className = cls.join(' ');
-  for (const [k, v] of Object.entries(props || {})) {
-    if (v === undefined || v === null || v === false) continue;
-    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
-    else if (k === 'value') el.value = v;
-    else el.setAttribute(k, v === true ? '' : v);
-  }
-  el.append(...kids.flat(9).filter(x => x !== null && x !== undefined && x !== false));
-  return el;
-}
+import { $, ago, btn, close, confirmDialog, copyRow, dlg, field, formDialog, h, hooks, open, run, summary, toast, track, when } from './ui.js';
+const app = $('#app');
 
 let key = sessionStorage.getItem('hk') || '';
 let names = { endpoints: {}, sources: {} };
@@ -30,63 +15,8 @@ async function api(method, path, body, token = key) {
   return data;
 }
 
-let toastTimer;
-function toast(msg) {
-  toastEl.textContent = msg; toastEl.classList.add('on');
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => toastEl.classList.remove('on'), 3500);
-}
-async function run(btn, fn, done) {
-  btn.disabled = true;
-  try { await fn(); if (done) toast(done); await render(); } catch (e) { toast(e.message); } finally { btn.disabled = false; }
-}
 function signOut() { sessionStorage.removeItem('hk'); key = ''; if (dlg.open) dlg.close(); login(); }
 
-function ago(t) {
-  const s = Math.round((Date.now() - new Date(t)) / 1000);
-  if (s < 0) { const f = -s; return 'in ' + (f < 90 ? f + ' s' : f < 5400 ? Math.round(f / 60) + ' min' : Math.round(f / 3600) + ' h'); }
-  return s < 5 ? 'just now' : s < 90 ? s + ' s ago' : s < 5400 ? Math.round(s / 60) + ' min ago' : s < 129600 ? Math.round(s / 3600) + ' h ago' : Math.round(s / 86400) + ' days ago';
-}
-const when = t => h('time', { datetime: t, title: new Date(t).toLocaleString() }, ago(t));
-const clock = t => new Date(t).toLocaleTimeString();
-const btn = (label, onclick, cls = '') => h('button.btn' + cls, { type: 'button', onclick }, label);
-const copyRow = text => h('div.copy', null, h('code', null, text), btn('Copy', async () => {
-  try { await navigator.clipboard.writeText(text); toast('Copied'); } catch { toast('Copying is blocked here. Select the text instead.'); }
-}));
-
-// --- dialogs ---
-let ids = 0;
-function field(f) {
-  const id = 'f' + ++ids;
-  let input;
-  if (f.type === 'select') input = h('select', { id, name: f.name, onchange: f.onchange }, f.options.map(([v, t]) => h('option', { value: v, selected: v === f.value }, t)));
-  else if (f.type === 'textarea') input = h('textarea', { id, name: f.name, value: f.value, required: f.required, spellcheck: 'false' });
-  else input = h('input', { id, name: f.name, type: f.type || 'text', value: f.type === 'checkbox' ? undefined : f.value, checked: f.type === 'checkbox' && f.value, required: f.required, min: f.min, max: f.max, placeholder: f.placeholder, autocomplete: 'off' });
-  return h('div.f', { 'data-f': f.name }, f.type === 'checkbox' ? h('div.check', null, input, h('label', { for: id }, f.label)) : [h('label', { for: id }, f.label), input], f.hint && h('div.hint', null, f.hint));
-}
-function open(...kids) { dlg.replaceChildren(...kids.flat()); if (!dlg.open) dlg.showModal(); }
-const close = () => dlg.close();
-// Dialogs can show secrets, so don't leave them in the page.
-dlg.addEventListener('close', () => { if (!dlg.open) dlg.replaceChildren(); });
-function formDialog(title, fields, action, submit) {
-  const err = h('p.err', { role: 'alert', hidden: true });
-  const go = h('button.btn.main', { type: 'submit' }, action);
-  const form = h('form', {
-    onsubmit: async e => {
-      e.preventDefault(); err.hidden = true; go.disabled = true;
-      const v = {};
-      for (const el of form.elements) if (el.name && !el.closest('[hidden]')) v[el.name] = el.type === 'checkbox' ? el.checked : el.type === 'number' ? Number(el.value) : el.value.trim();
-      try { await submit(v); } catch (x) { err.textContent = x.message; err.hidden = false; } finally { go.disabled = false; }
-    }
-  }, fields.map(field), err, h('div.acts', null, btn('Cancel', close), go));
-  open(h('h2', null, title), form);
-  return form;
-}
-function confirmDialog(title, text, action, fn) {
-  const err = h('p.err', { role: 'alert', hidden: true });
-  open(h('h2', null, title), h('p', null, text), err, h('div.acts', null, btn('Cancel', close), btn(action, async () => {
-    try { await fn(); close(); await render(); } catch (e) { err.textContent = e.message; err.hidden = false; }
-  }, '.danger')));
-}
 const list = s => s.split(',').map(x => x.trim()).filter(Boolean);
 function parseFilter(s) {
   const out = {};
@@ -126,10 +56,6 @@ async function loadNames() {
   names = { endpoints: Object.fromEntries(e.data.map(x => [x.id, x])), sources: Object.fromEntries(s.data.map(x => [x.id, x])) };
 }
 const origin = e => e.source_id ? 'From ' + (names.sources[e.source_id]?.name || 'a deleted source') : e.customer === '_alerts' ? 'Hookento alert' : 'To ' + e.customer;
-function summary(d = {}) {
-  const parts = [['failed', 'failed', 'bad'], ['pending', 'waiting', 'wait'], ['delivering', 'sending', 'wait'], ['succeeded', 'delivered', 'good']].filter(([k]) => d[k]).map(([k, t, c]) => h('span.' + c, null, `${d[k]} ${t}`));
-  return h('span', null, parts.length ? parts.flatMap((p, i) => i ? [', ', p] : [p]) : h('span.soft', null, 'No deliveries'));
-}
 const eventRow = e => h('li', null, h('a.row', { href: '#/events/' + e.id },
   h('span.type', null, e.type, e.recovered && h('span.tag', null, 'Recovered')), h('span', null, origin(e)), summary(e.deliveries), when(e.received_at)));
 const head = (title, ...acts) => h('div.head', null, h('h1', null, title), h('div.acts', null, acts));
@@ -137,10 +63,11 @@ const empty = (...k) => h('div.empty', null, k);
 
 const issueTitle = {
   source_silent: 'Source has gone quiet', missed_events: 'Events never arrived', bad_signature: 'Webhook rejected', poll_failed: "Can't check for missed events",
+  subscription: 'Webhook is off at the sender', subscription_types: 'Sender dropped an event type', format_changed: 'Payload format changed', limit_reached: 'Monthly limit reached',
   endpoint_failing: 'Endpoint keeps failing', endpoint_gone: 'Endpoint is gone', delivery_failed: 'Delivery gave up', unconfirmed: 'Accepted but not processed'
 };
 function issueItem(i) {
-  const ep = names.endpoints[i.subject], src = names.sources[i.subject];
+  const ep = names.endpoints[i.subject], src = names.sources[i.subject.split(' ')[0]];
   return h('li', null, h('div.item', null, h('div.issue', null,
     h('strong', null, issueTitle[i.kind] || i.kind), i.count > 1 && h('span.tag', null, `${i.count} times`),
     h('p', null, i.detail), h('p.soft', null, ep ? ep.url + ', ' : src ? src.name + ', ' : '', 'last seen ', when(i.last_seen_at))),
@@ -179,21 +106,6 @@ async function eventsPage(q) {
     h('p', null, h('br'), q.get('before') && btn('Back to newest', () => go('before', '')), ' ', data.length === 50 && btn('Show older', () => go('before', data.at(-1).id)))];
 }
 
-function track(ev, d, attempts) {
-  const stop = (cls, title, sub, extra) => h('li.' + cls, null, h('b', null, title), sub, extra && h('div.soft', null, extra));
-  const stops = [stop('s-start', ev.source_id ? 'Received' : 'Sent', clock(ev.received_at))];
-  attempts.forEach((a, i) => {
-    const good = a.status_code >= 200 && a.status_code < 300;
-    stops.push(stop(good ? 's-good' : 's-bad', good ? 'Accepted' : 'Attempt ' + (i + 1) + ' failed', clock(a.at), `${a.status_code || 'No answer'}, ${a.duration_ms} ms`));
-  });
-  const ep = names.endpoints[d.endpoint_id];
-  if (d.status === 'pending') stops.push(ep?.status === 'paused' ? stop('s-wait', 'Waiting', 'Endpoint is paused') : stop('s-wait', attempts.length ? 'Next attempt' : 'Queued', ago(ep?.held_until && ep.held_until > d.next_attempt_at ? ep.held_until : d.next_attempt_at)));
-  if (d.status === 'delivering') stops.push(stop('s-wait', 'Sending now', ''));
-  if (d.status === 'failed') stops.push(stop('s-bad', 'Gave up', `after ${d.attempts} attempts`));
-  if (d.confirmed_at) stops.push(stop('s-good', 'Processed', clock(d.confirmed_at)));
-  else if (d.status === 'succeeded' && d.confirm_by) stops.push(new Date(d.confirm_by) > new Date() ? stop('s-wait', 'Awaiting confirmation', 'due ' + ago(d.confirm_by)) : stop('s-bad', 'Never confirmed', 'due ' + ago(d.confirm_by)));
-  return h('ol.track', null, stops);
-}
 async function eventPage(id) {
   const r = await api('GET', '/v1/events/' + encodeURIComponent(id)), ev = r.event;
   return [h('p', null, h('a', { href: '#/events' }, 'All events')), head(ev.type),
@@ -204,7 +116,7 @@ async function eventPage(id) {
       const at = r.attempts.filter(a => a.delivery_id === d.id), last = at.at(-1);
       return h('section.journey', null, h('header', null, h('code', null, names.endpoints[d.endpoint_id]?.url || d.endpoint_id),
         ['succeeded', 'failed'].includes(d.status) && btn('Send again', e => run(e.target, () => api('POST', `/v1/deliveries/${d.id}/replay`), 'Queued to send again'))),
-        track(ev, d, at), last && (last.error || last.response) && h('details', null, h('summary', null, 'Last response'), h('pre', null, [last.error, last.response].filter(Boolean).join('\n\n'))));
+        track(ev, d, at, names.endpoints[d.endpoint_id]), last && (last.error || last.response) && h('details', null, h('summary', null, 'Last response'), h('pre', null, [last.error, last.response].filter(Boolean).join('\n\n'))));
     }) : empty(h('p', null, 'There are no deliveries for this event. Either no endpoint matched it, or the endpoint was deleted since. ', h('a', { href: '#/endpoints' }, 'Check your endpoints'), '.')),
     h('h2', null, 'Payload'), h('pre', null, typeof r.body === 'string' ? r.body : JSON.stringify(r.body, null, 2)),
     ev.headers && h('details', null, h('summary', null, 'Request headers'), h('pre', null, Object.entries(ev.headers).map(([k, v]) => k + ': ' + v).join('\n')))];
@@ -217,8 +129,9 @@ async function endpointsPage() {
     all.length ? h('ul.rows', null, all.map(e => h('li', null, h('div.item', null, h('div', null, h('strong', null, e.url),
       h('p', null, e.source_id ? origin(e) : e.customer === '_alerts' ? "Receives Hookento's own alerts" : 'Customer ' + e.customer, ', ', e.event_types.length ? e.event_types.join(', ') : 'all event types'),
       h('p', null, e.status === 'paused' ? h('span.wait', null, 'Paused, events are being kept') : e.consecutive_failures ? h('span.bad', null, `${e.consecutive_failures} failures in a row`) : h('span.good', null, 'Active'),
-        h('span.soft', null, [e.ordered && 'strict order', e.rate_per_second && `up to ${e.rate_per_second}/s`, e.confirm_within_seconds && `confirm within ${e.confirm_within_seconds} s`].filter(Boolean).map(x => ', ' + x).join('')))),
+        h('span.soft', null, [e.ordered && 'strict order', e.template && 'uses a template', e.rate_per_second && `up to ${e.rate_per_second}/s`, e.confirm_within_seconds && `confirm within ${e.confirm_within_seconds} s`].filter(Boolean).map(x => ', ' + x).join('')))),
       h('div.acts', null, btn('Edit', () => endpointDialog(e)),
+        e.customer && e.customer !== '_alerts' && btn('Portal link', () => portalDialog(e.customer)),
         btn(e.status === 'paused' ? 'Resume' : 'Pause', x => run(x.target, () => api('PATCH', '/v1/endpoints/' + e.id, { status: e.status === 'paused' ? 'active' : 'paused' }), e.status === 'paused' ? 'Endpoint resumed' : 'Endpoint paused')),
         btn('Resend', () => replayDialog(e, 'failed')),
         btn('New secret', () => confirmDialog('Create a new signing secret?', 'The current secret keeps working for 24 hours, so the receiver has time to switch.', 'Create secret', async () => {
@@ -226,6 +139,12 @@ async function endpointsPage() {
         })),
         btn('Delete', () => confirmDialog('Delete this endpoint?', `${e.url} and its delivery history will be removed. Waiting deliveries won't be sent. This can't be undone.`, 'Delete endpoint', () => api('DELETE', '/v1/endpoints/' + e.id)), '.danger'))))))
       : empty(h('p', null, 'No endpoints yet. Add one to start delivering events.'))];
+}
+function portalDialog(customer) {
+  formDialog('Portal link for ' + customer, [{ name: 'hours', label: 'Works for how many hours?', type: 'number', min: 1, max: 168, value: 24, hint: 'Whoever has the link can manage this customer\'s endpoints and see their events. It can\'t be cancelled early.' }], 'Create link', async v => {
+    const r = await api('POST', '/v1/portal-links', { customer, hours: v.hours });
+    open(h('h2', null, 'Portal link for ' + customer), copyRow(r.url), h('p.soft', null, 'Stops working on ' + new Date(r.expires_at).toLocaleString()), h('div.acts', null, btn('Done', close, '.main')));
+  });
 }
 const secretDialog = s => open(h('h2', null, 'Signing secret'), h('p', null, 'Give this to whoever runs the endpoint so they can check that requests come from you. It is only shown now.'), copyRow(s), h('div.acts', null, btn('Done', () => { close(); render(); }, '.main')));
 
@@ -238,11 +157,12 @@ function endpointDialog(e) {
     { name: 'url', label: 'URL', type: 'url', required: true, value: e?.url, placeholder: 'https://example.com/webhooks' },
     { name: 'types', label: 'Event types', value: e?.event_types.join(', '), placeholder: 'invoice.*, order.paid', hint: 'Separate with commas. Leave empty for all.' },
     { name: 'filter', label: 'Payload filter', type: 'textarea', value: Object.entries(e?.filter || {}).map(([k, v]) => `${k} = ${v.join(', ')}`).join('\n'), hint: 'One per line, such as data.currency = INR, USD. Leave empty for no filter.' },
+    { name: 'template', label: 'Payload template', type: 'textarea', value: e?.template, placeholder: '{"text": "Order {{data.id}} paid"}', hint: 'Optional JSON that replaces the payload. {{data.id}} copies a value from the event. Leave empty to send events unchanged.' },
     { name: 'rate_per_second', label: 'Most requests per second', type: 'number', min: 0, max: 10000, value: e?.rate_per_second ?? 0, hint: '0 means no limit.' },
     { name: 'confirm_within_seconds', label: 'Seconds allowed to confirm processing', type: 'number', min: 0, max: 604800, value: e?.confirm_within_seconds ?? 0, hint: '0 turns this off. Otherwise you get an issue when the receiver accepts an event but never confirms it.' },
     { name: 'ordered', label: 'Deliver in strict order', type: 'checkbox', value: e?.ordered, hint: 'One failing event holds up the ones behind it.' }].filter(Boolean);
   const form = formDialog(e ? 'Edit endpoint' : 'Add endpoint', fields, e ? 'Save changes' : 'Add endpoint', async v => {
-    const body = { url: v.url, event_types: list(v.types), filter: parseFilter(v.filter), rate_per_second: v.rate_per_second, confirm_within_seconds: v.confirm_within_seconds, ordered: v.ordered };
+    const body = { url: v.url, event_types: list(v.types), filter: parseFilter(v.filter), template: v.template, rate_per_second: v.rate_per_second, confirm_within_seconds: v.confirm_within_seconds, ordered: v.ordered };
     if (e) { await api('PATCH', '/v1/endpoints/' + e.id, body); close(); toast('Changes saved'); return render(); }
     if (v.kind === 'source') body.source_id = v.source_id; else body.customer = v.kind === 'alerts' ? '_alerts' : v.customer;
     const r = await api('POST', '/v1/endpoints', body);
@@ -282,15 +202,19 @@ function sourceDialog() {
     { name: 'secret', label: 'Signing secret', type: 'password', required: true, hint: 'From the webhook settings in the sending service.' },
     { name: 'signature_header', label: 'Signature header', required: true, placeholder: 'X-Signature' },
     { name: 'id_header', label: 'Event ID header', placeholder: 'X-Event-Id', hint: 'Optional. Used to drop duplicates.' },
-    { name: 'poll_api_key', label: 'Stripe key for finding missed events', type: 'password', hint: 'Optional. Use a restricted key that can only read events.' },
-    { name: 'types', label: 'Event types you subscribed to', placeholder: 'invoice.*, charge.refunded', hint: 'Anything else Stripe lists is ignored. Leave empty only if you subscribed to all types.' },
+    { name: 'repo', label: 'Repository', placeholder: 'owner/name', hint: 'Optional. Needed to find missed events.' },
+    { name: 'shop', label: 'Store address', placeholder: 'your-store.myshopify.com', hint: 'Optional. Needed to find missed orders.' },
+    { name: 'poll_api_key', label: 'Key for finding missed events', type: 'password', hint: ' ' },
+    { name: 'types', label: 'Event types you subscribed to', placeholder: 'orders/updated, orders/create', hint: 'Used to spot missed orders.' },
     { name: 'hours', label: 'Warn me after this many quiet hours', type: 'number', min: 0, max: 8760, value: 0, hint: '0 turns this off.' }], 'Add source', async v => {
-    const s = await api('POST', '/v1/sources', { name: v.name, provider: v.provider, secret: v.secret, signature_header: v.signature_header, id_header: v.id_header, poll_api_key: v.poll_api_key, expected_types: list(v.types || ''), max_silence_seconds: v.hours * 3600 });
+    const s = await api('POST', '/v1/sources', { name: v.name, provider: v.provider, secret: v.secret, signature_header: v.signature_header, id_header: v.id_header, poll_api_key: v.poll_api_key, connection: v.repo ? { repo: v.repo } : v.shop ? { shop: v.shop } : undefined, expected_types: list(v.types || ''), max_silence_seconds: v.hours * 3600 });
     addressDialog(s);
   });
   function sync() {
     const p = form.elements.provider.value, show = (n, on) => { const f = form.querySelector(`[data-f=${n}]`); f.hidden = !on; f.querySelector('input').disabled = !on; };
-    show('secret', p !== 'none'); show('signature_header', p === 'hmac'); show('id_header', p === 'hmac' || p === 'none'); show('poll_api_key', p === 'stripe'); show('types', p === 'stripe');
+    show('secret', p !== 'none'); show('signature_header', p === 'hmac'); show('id_header', p === 'hmac' || p === 'none'); show('repo', p === 'github'); show('shop', p === 'shopify'); show('types', p === 'shopify');
+    const hints = { stripe: 'Optional. Use a restricted key that can only read events and webhook endpoints.', github: 'Optional. A fine-grained token with read access to this repository\'s webhooks.', shopify: 'Optional. An Admin API token, or client-id:client-secret from the Dev Dashboard, that can read orders.' };
+    show('poll_api_key', p in hints); form.querySelector('[data-f=poll_api_key] .hint').textContent = hints[p] || '';
   }
   sync();
 }
@@ -313,8 +237,26 @@ async function issuesPage(q) {
     done.length > 0 && [h('h2', null, 'Resolved'), h('ul.rows', null, done.map(i => h('li', null, h('div.item', null, h('div', null, h('strong', null, issueTitle[i.kind] || i.kind), h('p', null, i.detail), h('p.soft', null, 'Resolved ', when(i.resolved_at)))))))]];
 }
 
+const roles = { full: 'Full access', send: 'Send events only', read: 'Read only' };
+async function settingsPage() {
+  const [keys, u] = await Promise.all([api('GET', '/v1/keys'), api('GET', '/v1/usage')]);
+  const total = u.received + u.sent;
+  return [head('Settings', btn('Create API key', keyDialog, '.main')),
+    h('h2', null, 'Usage this month'), h('p.counts', null, h('span', null, h('b', null, u.received.toLocaleString()), 'received'), h('span', null, h('b', null, u.sent.toLocaleString()), 'sent')),
+    h('p.soft', null, u.monthly_limit ? `${total.toLocaleString()} of ${u.monthly_limit.toLocaleString()} events used. At the limit, sending stops but webhooks are still received.` : 'No monthly limit.'),
+    h('h2', null, 'API keys'), h('ul.rows', null, keys.data.filter(k => !k.revoked_at).map(k => h('li', null, h('div.item', null,
+      h('div', null, h('strong', null, k.name), h('span.tag', null, roles[k.role]), h('p.soft', null, 'Created ', when(k.created_at))),
+      h('div.acts', null, btn('Revoke', () => confirmDialog('Revoke ' + k.name + '?', "Anything using this key stops working right away. This can't be undone.", 'Revoke key', () => api('DELETE', '/v1/keys/' + k.id)), '.danger'))))))];
+}
+function keyDialog() {
+  formDialog('Create API key', [{ name: 'name', label: 'Name', required: true, placeholder: 'Checkout service' }, { name: 'role', label: 'What can it do?', type: 'select', value: 'send', options: Object.entries(roles) }], 'Create key', async v => {
+    const r = await api('POST', '/v1/keys', v);
+    open(h('h2', null, 'Save this key'), h('p', null, 'It is only shown now.'), copyRow(r.api_key), h('div.acts', null, btn('Done', () => { close(); render(); }, '.main')));
+  });
+}
+
 // --- router ---
-const pages = { '': ['Overview', overview], events: ['Events', eventsPage], endpoints: ['Endpoints', endpointsPage], sources: ['Sources', sourcesPage], issues: ['Issues', issuesPage] };
+const pages = { '': ['Overview', overview], events: ['Events', eventsPage], endpoints: ['Endpoints', endpointsPage], sources: ['Sources', sourcesPage], issues: ['Issues', issuesPage], settings: ['Settings', settingsPage] };
 let turn = 0;
 async function render() {
   if (!key) return login();
@@ -343,6 +285,7 @@ async function render() {
   scrollTo(0, keep ? y : 0);
 }
 addEventListener('hashchange', render);
+hooks.render = render;
 // Refresh in place, but never under someone who is using the page.
 setInterval(() => {
   const busy = dlg.open || document.hidden || !key || (document.activeElement && document.activeElement !== document.body) || String(getSelection());

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"strings"
 	"time"
 
@@ -85,15 +86,14 @@ func (s *Store) CreateProject(ctx context.Context, name string) (id, key string,
 		if _, err := tx.Exec(ctx, `INSERT INTO projects (id,name) VALUES ($1,$2)`, id, name); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO api_keys (id,project_id,hash) VALUES ($1,$2,$3)`,
-			utility.NewID("key"), id, utility.Hash(key))
+		_, err := tx.Exec(ctx, `INSERT INTO api_keys (id,project_id,hash) VALUES ($1,$2,$3)`, utility.NewID("key"), id, utility.Hash(key))
 		return err
 	})
 	return
 }
 
-func (s *Store) ProjectForKey(ctx context.Context, key string) (id string, err error) {
-	err = s.DB.QueryRow(ctx, `SELECT project_id FROM api_keys WHERE hash=$1 AND revoked_at IS NULL`, utility.Hash(key)).Scan(&id)
+func (s *Store) ProjectForKey(ctx context.Context, key string) (id, role string, err error) {
+	err = s.DB.QueryRow(ctx, `SELECT project_id,role FROM api_keys WHERE hash=$1 AND revoked_at IS NULL`, utility.Hash(key)).Scan(&id, &role)
 	if errors.Is(err, pgx.ErrNoRows) {
 		err = ErrNotFound
 	}
@@ -102,14 +102,14 @@ func (s *Store) ProjectForKey(ctx context.Context, key string) (id string, err e
 
 // --- sources ---
 
-const sourceCols = `id,project_id,name,provider,token,secret_enc,signature_header,id_header,expected_types,poll_key_enc,poll_cursor,max_silence_seconds,last_event_at,created_at`
+const sourceCols = `id,project_id,name,provider,token,secret_enc,signature_header,id_header,expected_types,poll_key_enc,poll_cursor,max_silence_seconds,last_event_at,created_at,connection,subscribed_types,shape_cursor`
 
 func (s *Store) CreateSource(ctx context.Context, x models.Source) (models.Source, error) {
 	return one[models.Source](ctx, s, `INSERT INTO sources
-		(id,project_id,name,provider,token,secret_enc,signature_header,id_header,expected_types,poll_key_enc,max_silence_seconds)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING `+sourceCols,
+		(id,project_id,name,provider,token,secret_enc,signature_header,id_header,expected_types,poll_key_enc,max_silence_seconds,connection)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING `+sourceCols,
 		utility.NewID("src"), x.ProjectID, x.Name, x.Provider, utility.NewToken(), x.SecretEnc, x.SignatureHeader,
-		x.IDHeader, nn(x.ExpectedTypes), x.PollKeyEnc, x.MaxSilenceSeconds)
+		x.IDHeader, nn(x.ExpectedTypes), x.PollKeyEnc, x.MaxSilenceSeconds, x.Connection)
 }
 
 func (s *Store) Sources(ctx context.Context, project string) ([]models.Source, error) {
@@ -143,14 +143,14 @@ func (s *Store) DeleteSource(ctx context.Context, project, id string) error {
 
 // --- endpoints ---
 
-const endpointCols = `id,project_id,source_id,customer,url,event_types,filter,ordered,rate_per_second,max_attempts,timeout_seconds,confirm_within_seconds,status,consecutive_failures,held_until,created_at`
+const endpointCols = `id,project_id,source_id,customer,url,event_types,filter,ordered,rate_per_second,max_attempts,timeout_seconds,confirm_within_seconds,status,consecutive_failures,held_until,created_at,template`
 
 func (s *Store) CreateEndpoint(ctx context.Context, e models.Endpoint, secretEnc []byte) (models.Endpoint, error) {
 	return one[models.Endpoint](ctx, s, `INSERT INTO endpoints
-		(id,project_id,source_id,customer,url,event_types,filter,ordered,rate_per_second,max_attempts,timeout_seconds,confirm_within_seconds,secret_enc,status)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING `+endpointCols,
+		(id,project_id,source_id,customer,url,event_types,filter,ordered,rate_per_second,max_attempts,timeout_seconds,confirm_within_seconds,secret_enc,status,template)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING `+endpointCols,
 		utility.NewID("ep"), e.ProjectID, e.SourceID, e.Customer, e.URL, nn(e.EventTypes), nm(e.Filter), e.Ordered,
-		e.RatePerSecond, e.MaxAttempts, e.TimeoutSeconds, e.ConfirmWithinSeconds, secretEnc, e.Status)
+		e.RatePerSecond, e.MaxAttempts, e.TimeoutSeconds, e.ConfirmWithinSeconds, secretEnc, e.Status, e.Template)
 }
 
 func (s *Store) Endpoints(ctx context.Context, project, customer, source string) ([]models.Endpoint, error) {
@@ -164,10 +164,10 @@ func (s *Store) Endpoint(ctx context.Context, project, id string) (models.Endpoi
 
 func (s *Store) UpdateEndpoint(ctx context.Context, e models.Endpoint) (models.Endpoint, error) {
 	return one[models.Endpoint](ctx, s, `UPDATE endpoints SET url=$3,event_types=$4,filter=$5,ordered=$6,
-		rate_per_second=$7,max_attempts=$8,timeout_seconds=$9,confirm_within_seconds=$10,status=$11,
+		rate_per_second=$7,max_attempts=$8,timeout_seconds=$9,confirm_within_seconds=$10,status=$11,template=$12,
 		held_until=NULL WHERE project_id=$1 AND id=$2 RETURNING `+endpointCols,
 		e.ProjectID, e.ID, e.URL, nn(e.EventTypes), nm(e.Filter), e.Ordered, e.RatePerSecond, e.MaxAttempts,
-		e.TimeoutSeconds, e.ConfirmWithinSeconds, e.Status)
+		e.TimeoutSeconds, e.ConfirmWithinSeconds, e.Status, e.Template)
 }
 
 func (s *Store) DeleteEndpoint(ctx context.Context, project, id string) error {
@@ -216,6 +216,19 @@ func (s *Store) Ingest(ctx context.Context, ev models.Event) (r Result, err erro
 			return tx.QueryRow(ctx, `SELECT id FROM events WHERE project_id=$1 AND coalesce(source_id,'')=coalesce($2::text,'')
 				AND customer=$3 AND external_id=$4`, ev.ProjectID, ev.SourceID, ev.Customer, ev.ExternalID).Scan(&r.EventID)
 		}
+		if ev.Customer != models.AlertsCustomer {
+			// Spread over several rows so that busy projects don't queue for one.
+			received, sent := 1, 0
+			if ev.SourceID == nil {
+				received, sent = 0, 1
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO usage (project_id,month,shard,received,sent)
+				VALUES ($1,date_trunc('month',now() AT TIME ZONE 'UTC')::date,$2,$3,$4)
+				ON CONFLICT (project_id,month,shard) DO UPDATE SET received=usage.received+excluded.received, sent=usage.sent+excluded.sent`,
+				ev.ProjectID, rand.IntN(16), received, sent); err != nil {
+				return err
+			}
+		}
 		rows, err := tx.Query(ctx, `SELECT `+endpointCols+` FROM endpoints WHERE project_id=$1
 			AND source_id IS NOT DISTINCT FROM $2 AND customer=$3 ORDER BY id`, ev.ProjectID, ev.SourceID, ev.Customer)
 		if err != nil {
@@ -250,6 +263,12 @@ func (s *Store) Events(ctx context.Context, project, source, customer, typ, befo
 	return many[models.Event](ctx, s, `SELECT `+eventCols+` FROM events WHERE project_id=$1 AND ($2='' OR source_id=$2)
 		AND ($3='' OR customer=$3) AND ($4='' OR type=$4) AND ($5='' OR id<$5) ORDER BY id DESC LIMIT $6`,
 		project, source, customer, typ, before, limit)
+}
+
+// EventsAfter lists events oldest first, for clients that follow along.
+func (s *Store) EventsAfter(ctx context.Context, project, source, customer, after string, limit int) ([]models.Event, error) {
+	return many[models.Event](ctx, s, `SELECT `+eventCols+` FROM events WHERE project_id=$1 AND ($2='' OR source_id=$2)
+		AND ($3='' OR customer=$3) AND id>$4 ORDER BY id LIMIT $5`, project, source, customer, after, limit)
 }
 
 func (s *Store) Event(ctx context.Context, project, id string) (models.Event, error) {
@@ -354,7 +373,7 @@ func (s *Store) Claim(ctx context.Context, limit int) ([]models.Job, error) {
 		RETURNING d.id,d.project_id,d.event_id,d.endpoint_id,d.attempts,d.runs,d.slot_reserved,ev.type AS event_type,
 		ev.content_type,ev.headers,ev.body,e.url,e.secret_enc,
 		CASE WHEN e.prev_secret_until>now() THEN e.prev_secret_enc END AS prev_secret_enc,
-		e.rate_per_second,e.max_attempts,e.timeout_seconds,e.confirm_within_seconds`, limit)
+		e.rate_per_second,e.max_attempts,e.timeout_seconds,e.confirm_within_seconds,e.template`, limit)
 }
 
 // ReserveSlot enforces the endpoint's rate limit across every instance. It returns

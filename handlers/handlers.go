@@ -17,6 +17,7 @@ import (
 	"github.com/dhawalhost/hookento/monitor"
 	"github.com/dhawalhost/hookento/providers"
 	"github.com/dhawalhost/hookento/repository"
+	"github.com/dhawalhost/hookento/transform"
 	"github.com/dhawalhost/hookento/utility"
 	"github.com/gin-gonic/gin"
 )
@@ -77,13 +78,16 @@ func (a *API) RequireAdmin(c *gin.Context) {
 }
 
 func (a *API) RequireKey(c *gin.Context) {
-	id, err := a.Store.ProjectForKey(c, bearer(c))
+	id, role, err := a.Store.ProjectForKey(c, bearer(c))
 	if errors.Is(err, repository.ErrNotFound) {
 		fail(c, http.StatusUnauthorized, "invalid API key")
 	} else if err != nil {
 		reply(c, 0, nil, err)
+	} else if (role == "read" && c.Request.Method != http.MethodGet) || (role == "send" && c.FullPath() != "/v1/events") || (role == "send" && c.Request.Method != http.MethodPost) {
+		fail(c, http.StatusForbidden, "this API key is limited to "+map[string]string{"read": "reading", "send": "sending events"}[role])
 	}
 	c.Set("project", id)
+	c.Set("role", role)
 }
 
 func (a *API) Health(c *gin.Context) {
@@ -107,21 +111,25 @@ func (a *API) CreateProject(c *gin.Context) {
 
 // --- receiving ---
 
-func (a *API) withURL(s models.Source) models.Source {
+func (a *API) withURL(c *gin.Context, s models.Source) models.Source {
+	if c.GetString("role") == "read" {
+		return s // the address lets its holder post events
+	}
 	s.IngestURL = a.Config.PublicURL + "/in/" + s.Token
 	return s
 }
 
 func (a *API) CreateSource(c *gin.Context) {
 	var r struct {
-		Name              string   `json:"name" binding:"required"`
-		Provider          string   `json:"provider" binding:"required"`
-		Secret            string   `json:"secret"`
-		SignatureHeader   string   `json:"signature_header"`
-		IDHeader          string   `json:"id_header"`
-		ExpectedTypes     []string `json:"expected_types"`
-		PollAPIKey        string   `json:"poll_api_key"`
-		MaxSilenceSeconds int      `json:"max_silence_seconds" binding:"min=0"`
+		Name              string            `json:"name" binding:"required"`
+		Provider          string            `json:"provider" binding:"required"`
+		Secret            string            `json:"secret"`
+		SignatureHeader   string            `json:"signature_header"`
+		IDHeader          string            `json:"id_header"`
+		ExpectedTypes     []string          `json:"expected_types"`
+		PollAPIKey        string            `json:"poll_api_key"`
+		MaxSilenceSeconds int               `json:"max_silence_seconds" binding:"min=0"`
+		Connection        map[string]string `json:"connection"`
 	}
 	if !bind(c, &r) {
 		return
@@ -136,27 +144,39 @@ func (a *API) CreateSource(c *gin.Context) {
 	case r.Provider == "hmac" && r.SignatureHeader == "":
 		fail(c, 400, "signature_header is required for provider \"hmac\"")
 		return
-	case r.PollAPIKey != "" && r.Provider != "stripe":
-		fail(c, 400, "poll_api_key is only supported for stripe; use the reconcile endpoint for other providers")
+	case r.PollAPIKey == "" && len(r.Connection) > 0:
+		fail(c, 400, "connection needs a poll_api_key")
 		return
+	case r.PollAPIKey != "" && r.Provider != "stripe" && r.Provider != "github" && r.Provider != "shopify":
+		fail(c, 400, "poll_api_key is supported for stripe, github and shopify; use the reconcile endpoint for other providers")
+		return
+	}
+	if r.PollAPIKey != "" {
+		if err := providers.CheckSettings(r.Provider, r.Connection); err != nil {
+			fail(c, 400, err.Error())
+			return
+		}
+	}
+	if r.Connection == nil {
+		r.Connection = map[string]string{}
 	}
 	s, err := a.Store.CreateSource(c, models.Source{ProjectID: project(c), Name: r.Name, Provider: r.Provider,
 		SecretEnc: a.Vault.Seal(r.Secret), SignatureHeader: r.SignatureHeader, IDHeader: r.IDHeader, ExpectedTypes: r.ExpectedTypes,
-		PollKeyEnc: a.Vault.Seal(r.PollAPIKey), MaxSilenceSeconds: r.MaxSilenceSeconds})
-	reply(c, http.StatusCreated, a.withURL(s), err)
+		PollKeyEnc: a.Vault.Seal(r.PollAPIKey), MaxSilenceSeconds: r.MaxSilenceSeconds, Connection: r.Connection})
+	reply(c, http.StatusCreated, a.withURL(c, s), err)
 }
 
 func (a *API) ListSources(c *gin.Context) {
 	list, err := a.Store.Sources(c, project(c))
 	for i := range list {
-		list[i] = a.withURL(list[i])
+		list[i] = a.withURL(c, list[i])
 	}
 	reply(c, 200, gin.H{"data": list}, err)
 }
 
 func (a *API) GetSource(c *gin.Context) {
 	s, err := a.Store.Source(c, project(c), c.Param("id"))
-	reply(c, 200, a.withURL(s), err)
+	reply(c, 200, a.withURL(c, s), err)
 }
 
 func (a *API) DeleteSource(c *gin.Context) {
@@ -271,6 +291,7 @@ type endpointInput struct {
 	MaxAttempts          *int                 `json:"max_attempts" binding:"omitempty,min=1,max=30"`
 	TimeoutSeconds       *int                 `json:"timeout_seconds" binding:"omitempty,min=1,max=30"`
 	ConfirmWithinSeconds *int                 `json:"confirm_within_seconds" binding:"omitempty,min=0,max=604800"`
+	Template             *string              `json:"template" binding:"omitempty,max=20000"`
 	Status               *string              `json:"status" binding:"omitempty,oneof=active paused"`
 }
 
@@ -289,11 +310,17 @@ func (in endpointInput) apply(e *models.Endpoint) {
 	set(&e.MaxAttempts, in.MaxAttempts)
 	set(&e.TimeoutSeconds, in.TimeoutSeconds)
 	set(&e.ConfirmWithinSeconds, in.ConfirmWithinSeconds)
+	set(&e.Template, in.Template)
 	set(&e.Status, in.Status)
 }
 
-func (a *API) checkURL(raw string) error {
-	u, err := url.Parse(raw)
+func (a *API) checkEndpoint(e models.Endpoint) error {
+	if e.Template != "" {
+		if err := transform.Check(e.Template); err != nil {
+			return err
+		}
+	}
+	u, err := url.Parse(e.URL)
 	if err != nil || u.Host == "" || u.User != nil || (u.Scheme != "https" && !(a.Config.AllowPrivate && u.Scheme == "http")) {
 		return errors.New("url must be a full https:// address without credentials")
 	}
@@ -311,7 +338,7 @@ func (a *API) CreateEndpoint(c *gin.Context) {
 	}
 	e := models.Endpoint{ProjectID: project(c), Customer: in.Customer, MaxAttempts: 10, TimeoutSeconds: 15, Status: "active"}
 	in.apply(&e)
-	if err := a.checkURL(e.URL); err != nil {
+	if err := a.checkEndpoint(e); err != nil {
 		fail(c, 400, err.Error())
 		return
 	}
@@ -353,7 +380,7 @@ func (a *API) UpdateEndpoint(c *gin.Context) {
 		return
 	}
 	in.apply(&e)
-	if err := a.checkURL(e.URL); err != nil {
+	if err := a.checkEndpoint(e); err != nil {
 		fail(c, 400, err.Error())
 		return
 	}
@@ -387,6 +414,15 @@ func (a *API) SendEvent(c *gin.Context) {
 		fail(c, 400, models.AlertsCustomer+" is reserved")
 		return
 	}
+	u, err := a.Store.Usage(c, project(c))
+	if err != nil {
+		reply(c, 0, nil, err)
+		return
+	}
+	if u.Over() {
+		fail(c, http.StatusTooManyRequests, "this month's event limit is used up")
+		return
+	}
 	body, err := repository.Envelope(r.Type, r.Data)
 	if err != nil {
 		reply(c, 0, nil, err)
@@ -401,7 +437,17 @@ func (a *API) SendEvent(c *gin.Context) {
 }
 
 func (a *API) ListEvents(c *gin.Context) {
-	list, err := a.Store.Events(c, project(c), c.Query("source_id"), c.Query("customer"), c.Query("type"), c.Query("before"), limit(c))
+	// In the portal the customer comes from the signed link, never from the query.
+	customer := c.GetString("customer")
+	if customer == "" {
+		customer = c.Query("customer")
+	}
+	if after, ok := c.GetQuery("after"); ok {
+		list, err := a.Store.EventsAfter(c, project(c), c.Query("source_id"), customer, after, limit(c))
+		reply(c, 200, gin.H{"data": list}, err)
+		return
+	}
+	list, err := a.Store.Events(c, project(c), c.Query("source_id"), customer, c.Query("type"), c.Query("before"), limit(c))
 	if err != nil {
 		reply(c, 0, nil, err)
 		return
@@ -419,6 +465,9 @@ func (a *API) ListEvents(c *gin.Context) {
 
 func (a *API) GetEvent(c *gin.Context) {
 	e, err := a.Store.Event(c, project(c), c.Param("id"))
+	if p := c.GetString("customer"); err == nil && p != "" && e.Customer != p {
+		err = repository.ErrNotFound
+	}
 	if err != nil {
 		reply(c, 0, nil, err)
 		return
@@ -433,7 +482,7 @@ func (a *API) GetEvent(c *gin.Context) {
 	if json.Valid(e.Body) {
 		body = json.RawMessage(e.Body)
 	}
-	reply(c, 200, gin.H{"event": e, "body": body, "deliveries": d, "attempts": at}, err)
+	reply(c, 200, gin.H{"event": e, "body": body, "body_base64": e.Body, "deliveries": d, "attempts": at}, err)
 }
 
 func (a *API) ListDeliveries(c *gin.Context) {
