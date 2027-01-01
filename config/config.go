@@ -1,3 +1,4 @@
+// Package config loads settings from the environment, and optionally a YAML file.
 package config
 
 import (
@@ -5,57 +6,69 @@ import (
 	"os"
 	"strconv"
 	"strings"
+
+	kitconfig "github.com/dhawalhost/gokit/config"
 )
 
+// Config is gokit's shared configuration plus Hookento's own settings.
 type Config struct {
-	Addr          string
-	DatabaseURL   string
+	kitconfig.Config
 	PublicURL     string
 	AdminToken    string
 	SecretKey     string
+	LicenseKey    string
+	MetricsAddr   string // kept off the public address; empty turns metrics off
 	Workers       int
 	RetentionDays int
 	// OpenSignup lets anyone create an account, for a hosted service.
 	OpenSignup bool
 	// FreeEvents is the monthly limit given to projects that users create. 0 means none.
-	FreeEvents int64
-	LicenseKey string
+	FreeEvents int
 	// AllowPrivate permits http:// and private-network endpoints. Local development only.
 	AllowPrivate bool
 }
 
-func Load() (Config, error) {
-	c := Config{
-		Addr:        env("HOOKENTO_ADDR", ":8080"),
-		DatabaseURL: os.Getenv("DATABASE_URL"),
-		PublicURL:   strings.TrimRight(env("HOOKENTO_PUBLIC_URL", "http://localhost:8080"), "/"),
-		AdminToken:  os.Getenv("HOOKENTO_ADMIN_TOKEN"),
-		SecretKey:   os.Getenv("HOOKENTO_SECRET_KEY"),
+// Load reads APP_* variables, and the file named by APP_CONFIG_FILE for gokit's settings.
+func Load() (*Config, error) {
+	base, err := kitconfig.Load(os.Getenv("APP_CONFIG_FILE"))
+	if err != nil {
+		return nil, err
 	}
-	var err error
-	if c.Workers, err = strconv.Atoi(env("HOOKENTO_WORKERS", "50")); err != nil || c.Workers < 1 {
-		return c, errors.New("HOOKENTO_WORKERS must be a positive number")
+	var bad []error
+	number := func(key string, def, least int) int {
+		n, err := strconv.Atoi(env(key, strconv.Itoa(def)))
+		if err != nil || n < least {
+			bad = append(bad, errors.New(key+" must be a number, "+strconv.Itoa(least)+" or more"))
+		}
+		return n
 	}
-	if c.RetentionDays, err = strconv.Atoi(env("HOOKENTO_RETENTION_DAYS", "30")); err != nil || c.RetentionDays < 1 {
-		return c, errors.New("HOOKENTO_RETENTION_DAYS must be a positive number")
+	yes := func(key string) bool {
+		b, err := strconv.ParseBool(env(key, "false"))
+		if err != nil {
+			bad = append(bad, errors.New(key+" must be true or false"))
+		}
+		return b
 	}
-	if c.AllowPrivate, err = strconv.ParseBool(env("HOOKENTO_ALLOW_PRIVATE", "false")); err != nil {
-		return c, errors.New("HOOKENTO_ALLOW_PRIVATE must be true or false")
+	c := &Config{
+		Config:        *base,
+		PublicURL:     strings.TrimRight(env("APP_PUBLIC_URL", "http://localhost:8080"), "/"),
+		AdminToken:    os.Getenv("APP_ADMIN_TOKEN"),
+		SecretKey:     os.Getenv("APP_SECRET_KEY"),
+		LicenseKey:    os.Getenv("APP_LICENSE"),
+		MetricsAddr:   os.Getenv("APP_METRICS_ADDR"),
+		Workers:       number("APP_WORKERS", 50, 1),
+		RetentionDays: number("APP_RETENTION_DAYS", 30, 1),
+		FreeEvents:    number("APP_FREE_EVENTS", 0, 0),
+		OpenSignup:    yes("APP_OPEN_SIGNUP"),
+		AllowPrivate:  yes("APP_ALLOW_PRIVATE"),
 	}
-	if c.OpenSignup, err = strconv.ParseBool(env("HOOKENTO_OPEN_SIGNUP", "false")); err != nil {
-		return c, errors.New("HOOKENTO_OPEN_SIGNUP must be true or false")
-	}
-	if c.FreeEvents, err = strconv.ParseInt(env("HOOKENTO_FREE_EVENTS", "0"), 10, 64); err != nil || c.FreeEvents < 0 {
-		return c, errors.New("HOOKENTO_FREE_EVENTS must be 0 or more")
-	}
-	c.LicenseKey = os.Getenv("HOOKENTO_LICENSE")
-	if c.DatabaseURL == "" {
-		return c, errors.New("DATABASE_URL is required")
+	if c.Database.DSN == "" {
+		bad = append(bad, errors.New("APP_DATABASE_DSN is required"))
 	}
 	if len(c.SecretKey) < 32 || len(c.AdminToken) < 32 {
-		return c, errors.New("HOOKENTO_SECRET_KEY and HOOKENTO_ADMIN_TOKEN must each be at least 32 characters")
+		bad = append(bad, errors.New("APP_SECRET_KEY and APP_ADMIN_TOKEN must each be at least 32 characters"))
 	}
-	return c, nil
+	return c, errors.Join(bad...)
 }
 
 func env(k, def string) string {

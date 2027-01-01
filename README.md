@@ -17,14 +17,14 @@ customers, and find the ones that went missing. One Go binary and Postgres.
 
 ## Run it
 
-    for k in POSTGRES_PASSWORD HOOKENTO_SECRET_KEY HOOKENTO_ADMIN_TOKEN; do echo "$k=$(openssl rand -hex 32)"; done > .env
+    for k in POSTGRES_PASSWORD APP_SECRET_KEY APP_ADMIN_TOKEN; do echo "$k=$(openssl rand -hex 32)"; done > .env
     docker compose up --build
 
 Keep `.env`: the database password and encryption key have to stay the same between runs. Open http://localhost:8080 for
 the dashboard and create an account with the admin token from `.env`. To use only the API instead:
 
     . ./.env
-    curl localhost:8080/admin/projects -H "Authorization: Bearer $HOOKENTO_ADMIN_TOKEN" -d '{"name":"demo"}'
+    curl localhost:8080/admin/projects -H "Authorization: Bearer $APP_ADMIN_TOKEN" -d '{"name":"demo"}'
 
 Use the returned `api_key` below as `$KEY`.
 
@@ -94,26 +94,31 @@ token: `PATCH /admin/projects/{id}` and `{"monthly_limit":100000}`. At the limit
 
 Create an endpoint with `"customer":"_alerts"`.
 
-All routes are in [`routes/routes.go`](routes/routes.go).
+All routes are in [`internal/handler/routes.go`](internal/handler/routes.go). Results come as `{"success":true,"data":...}` and errors as
+`{"code":"...","message":"..."}`. See [ARCHITECTURE.md](ARCHITECTURE.md) for how the code is organised.
 
 ## Configuration
 
 | Variable | Default | |
 |---|---|---|
-| `DATABASE_URL` | required | Postgres |
-| `HOOKENTO_SECRET_KEY` | required | 32+ characters. Encrypts stored secrets; losing it makes them unreadable. |
-| `HOOKENTO_ADMIN_TOKEN` | required | 32+ characters. Creates projects. |
-| `HOOKENTO_PUBLIC_URL` | `http://localhost:8080` | Used in ingest and confirm links |
-| `HOOKENTO_WORKERS` | `50` | Concurrent sends per instance |
-| `HOOKENTO_RETENTION_DAYS` | `30` | |
-| `HOOKENTO_OPEN_SIGNUP` | `false` | Lets anyone create an account. Otherwise people need an invitation or the admin token. |
-| `HOOKENTO_FREE_EVENTS` | `0` | Monthly event limit for projects that users create. 0 means no limit. |
-| `HOOKENTO_LICENSE` | | Licence key, for copies that need one |
-| `HOOKENTO_ALLOW_PRIVATE` | `false` | Allows `http://` and private addresses. Development only. |
+| `APP_DATABASE_DSN` | required | Postgres |
+| `APP_SECRET_KEY` | required | 32+ characters. Encrypts stored secrets; losing it makes them unreadable. |
+| `APP_ADMIN_TOKEN` | required | 32+ characters. Creates projects. |
+| `APP_PUBLIC_URL` | `http://localhost:8080` | Used in ingest and confirm links |
+| `APP_WORKERS` | `50` | Concurrent sends per instance |
+| `APP_RETENTION_DAYS` | `30` | |
+| `APP_OPEN_SIGNUP` | `false` | Lets anyone create an account. Otherwise people need an invitation or the admin token. |
+| `APP_FREE_EVENTS` | `0` | Monthly event limit for projects that users create. 0 means no limit. |
+| `APP_LICENSE` | | Licence key, for copies that need one |
+| `APP_ALLOW_PRIVATE` | `false` | Allows `http://` and private addresses. Development only. |
+| `APP_METRICS_ADDR` | | Serves Prometheus metrics at `/metrics` on a separate address, such as `:9090`. Keep it private. |
+
+Settings from gokit also work, such as `APP_SERVER_ADDR`, `APP_LOG_LEVEL`, `APP_DATABASE_MAX_OPEN_CONNS` and `APP_TELEMETRY_ENABLED`.
+Health checks are at `/health/live` and `/health/ready`.
 
 ## Hosting it for customers
 
-Set `HOOKENTO_OPEN_SIGNUP=true`, `HOOKENTO_FREE_EVENTS` to your free tier, and `HOOKENTO_PUBLIC_URL` to an `https://`
+Set `APP_OPEN_SIGNUP=true`, `APP_FREE_EVENTS` to your free tier, and `APP_PUBLIC_URL` to an `https://`
 address. Raise one project's limit with `PATCH /admin/projects/{id}`.
 
 No email is sent yet, so addresses aren't verified. When someone forgets their password, check who they are, then make a
@@ -121,11 +126,11 @@ one-hour link: `POST /admin/reset-links` with the admin token and `{"email":"...
 
 ## Letting customers host it themselves
 
-1. Run `hookento license keys` once. Keep the private key secret and backed up.
+1. Run `hookento license keys` once (`go build ./cmd/hookento`). Keep the private key secret and backed up.
 2. Build the copy you give out with the public key:
    `docker build --build-arg LICENSE_PUBLIC_KEY=... -t hookento .`
 3. For each customer, run `HOOKENTO_LICENSE_PRIVATE_KEY=... hookento license issue -customer "Acme" -days 365`.
-4. They set the result as `HOOKENTO_LICENSE` and restart.
+4. They set the result as `APP_LICENSE` and restart.
 
 Keys are checked on the customer's own server and nothing is sent anywhere, so a key can't be cancelled before it
 expires. After expiry there are 14 days of grace. Without a current key, sending is limited to 1,000 events a month, and

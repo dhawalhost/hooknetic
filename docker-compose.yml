@@ -12,10 +12,10 @@ services:
     depends_on: {db: {condition: service_healthy}}
     ports: ["127.0.0.1:8080:8080"]
     environment:
-      DATABASE_URL: postgres://hookento@db:5432/hookento?sslmode=disable
+      APP_DATABASE_DSN: postgres://hookento@db:5432/hookento?sslmode=disable
       PGPASSWORD: ${POSTGRES_PASSWORD}
-      HOOKENTO_SECRET_KEY: ${HOOKENTO_SECRET_KEY:?set it in .env}
-      HOOKENTO_ADMIN_TOKEN: ${HOOKENTO_ADMIN_TOKEN:?set it in .env}
-      HOOKENTO_LICENSE: ${HOOKENTO_LICENSE:-}
-      HOOKENTO_ALLOW_PRIVATE: "true"
+      APP_SECRET_KEY: ${APP_SECRET_KEY:?set it in .env}
+      APP_ADMIN_TOKEN: ${APP_ADMIN_TOKEN:?set it in .env}
+      APP_LICENSE: ${APP_LICENSE:-}
+      APP_ALLOW_PRIVATE: "true"
 volumes: {db: {}}
