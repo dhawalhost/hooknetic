@@ -1,6 +1,6 @@
 module github.com/dhawalhost/hookento
 
-go 1.26.11
+go 1.26.12
 
 require (
 	github.com/dhawalhost/gokit v0.11.0
