@@ -99,3 +99,6 @@ dialog .acts{justify-content:flex-end;margin-top:20px}
  .track{display:block}.track li{padding:0 0 18px 30px;min-width:0}
  .track li::before{top:8px;bottom:-4px;left:6px;right:auto;width:3px;height:auto}.track li::after{top:3px}
 }
+main.solo{margin:0 auto;max-width:980px}
+.row.three{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) 120px}
+@media(max-width:800px){.row.three{grid-template-columns:minmax(0,1fr) auto}.row.three>:nth-child(2){text-align:left}}

@@ -20,6 +20,7 @@ import (
 	"github.com/dhawalhost/hookento/models"
 	"github.com/dhawalhost/hookento/providers"
 	"github.com/dhawalhost/hookento/repository"
+	"github.com/dhawalhost/hookento/transform"
 	"github.com/dhawalhost/hookento/utility"
 )
 
@@ -95,6 +96,14 @@ func (w *Worker) deliver(ctx context.Context, j models.Job) error {
 
 func (w *Worker) send(ctx context.Context, j models.Job) (o repository.Outcome) {
 	o.RetryIn = w.Backoff(j.Attempts)
+	if j.Template != "" {
+		body, err := transform.Apply(j.Template, j.Body)
+		if err != nil {
+			o.Attempt.Error = err.Error()
+			return
+		}
+		j.Body, j.ContentType = body, "application/json"
+	}
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(j.TimeoutSeconds)*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, j.URL, bytes.NewReader(j.Body))

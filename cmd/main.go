@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -22,7 +23,15 @@ import (
 )
 
 func main() {
-	if err := run(); err != nil {
+	cmd := run
+	if len(os.Args) > 1 {
+		if os.Args[1] != "listen" {
+			fmt.Fprintln(os.Stderr, "usage: hookento            run the service\n       hookento listen     forward events to your machine (-h for options)")
+			os.Exit(2)
+		}
+		cmd = listen
+	}
+	if err := cmd(); err != nil {
 		slog.Error("hookento stopped", "error", err)
 		os.Exit(1)
 	}
@@ -53,7 +62,7 @@ func run() error {
 
 	var wg sync.WaitGroup
 	wg.Go(func() { delivery.New(store, vault, cfg.PublicURL, cfg.Workers, cfg.AllowPrivate).Run(ctx) })
-	wg.Go(func() { monitor.New(store, vault, cfg.RetentionDays).Run(ctx) })
+	wg.Go(func() { monitor.New(store, vault, cfg.PublicURL, cfg.RetentionDays).Run(ctx) })
 	failed := make(chan error, 1)
 	go func() { failed <- srv.ListenAndServe() }()
 	slog.Info("hookento listening", "addr", cfg.Addr)

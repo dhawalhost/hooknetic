@@ -11,7 +11,9 @@ import (
 //go:embed static
 var files embed.FS
 
-var types = map[string]string{"index.html": "text/html; charset=utf-8", "app.js": "text/javascript; charset=utf-8", "app.css": "text/css; charset=utf-8", "icon.svg": "image/svg+xml"}
+const js = "text/javascript; charset=utf-8"
+
+var types = map[string]string{"index.html": "text/html; charset=utf-8", "portal.html": "text/html; charset=utf-8", "app.js": js, "ui.js": js, "portal.js": js, "app.css": "text/css; charset=utf-8", "icon.svg": "image/svg+xml"}
 
 // File serves one dashboard file. The policy matters because the dashboard shows
 // payloads written by strangers: nothing but our own script may run.

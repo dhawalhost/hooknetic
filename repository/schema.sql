@@ -62,3 +62,19 @@ CREATE TABLE IF NOT EXISTS issues (
   opened_at timestamptz NOT NULL DEFAULT now(), last_seen_at timestamptz NOT NULL DEFAULT now(),
   resolved_at timestamptz);
 CREATE UNIQUE INDEX IF NOT EXISTS issues_open ON issues (project_id, kind, subject) WHERE resolved_at IS NULL;
+
+-- Added after the first release. Every statement must be safe to run again.
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS monthly_limit bigint NOT NULL DEFAULT 0;
+ALTER TABLE api_keys ADD COLUMN IF NOT EXISTS name text NOT NULL DEFAULT 'First key';
+ALTER TABLE api_keys ADD COLUMN IF NOT EXISTS role text NOT NULL DEFAULT 'full';
+ALTER TABLE sources ADD COLUMN IF NOT EXISTS connection jsonb NOT NULL DEFAULT '{}';
+ALTER TABLE sources ADD COLUMN IF NOT EXISTS subscribed_types text[] NOT NULL DEFAULT '{}';
+ALTER TABLE sources ADD COLUMN IF NOT EXISTS shape_cursor text NOT NULL DEFAULT '';
+ALTER TABLE endpoints ADD COLUMN IF NOT EXISTS template text NOT NULL DEFAULT '';
+CREATE INDEX IF NOT EXISTS events_source ON events (source_id, id) WHERE source_id IS NOT NULL;
+CREATE TABLE IF NOT EXISTS usage (
+  project_id text NOT NULL REFERENCES projects ON DELETE CASCADE, month date NOT NULL, shard int NOT NULL,
+  received bigint NOT NULL DEFAULT 0, sent bigint NOT NULL DEFAULT 0, PRIMARY KEY (project_id, month, shard));
+CREATE TABLE IF NOT EXISTS shapes (
+  source_id text NOT NULL REFERENCES sources ON DELETE CASCADE, type text NOT NULL,
+  samples int NOT NULL, fields jsonb NOT NULL, PRIMARY KEY (source_id, type));

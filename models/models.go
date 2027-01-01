@@ -7,21 +7,24 @@ const AlertsCustomer = "_alerts"
 
 // Source is a place webhooks come in from.
 type Source struct {
-	ID                string     `db:"id" json:"id"`
-	ProjectID         string     `db:"project_id" json:"-"`
-	Name              string     `db:"name" json:"name"`
-	Provider          string     `db:"provider" json:"provider"`
-	Token             string     `db:"token" json:"-"`
-	SecretEnc         []byte     `db:"secret_enc" json:"-"`
-	SignatureHeader   string     `db:"signature_header" json:"signature_header,omitempty"`
-	IDHeader          string     `db:"id_header" json:"id_header,omitempty"`
-	ExpectedTypes     []string   `db:"expected_types" json:"expected_types"`
-	PollKeyEnc        []byte     `db:"poll_key_enc" json:"-"`
-	PollCursor        *time.Time `db:"poll_cursor" json:"poll_cursor,omitempty"`
-	MaxSilenceSeconds int        `db:"max_silence_seconds" json:"max_silence_seconds"`
-	LastEventAt       *time.Time `db:"last_event_at" json:"last_event_at"`
-	CreatedAt         time.Time  `db:"created_at" json:"created_at"`
-	IngestURL         string     `db:"-" json:"ingest_url"`
+	ID                string            `db:"id" json:"id"`
+	ProjectID         string            `db:"project_id" json:"-"`
+	Name              string            `db:"name" json:"name"`
+	Provider          string            `db:"provider" json:"provider"`
+	Token             string            `db:"token" json:"-"`
+	SecretEnc         []byte            `db:"secret_enc" json:"-"`
+	SignatureHeader   string            `db:"signature_header" json:"signature_header,omitempty"`
+	IDHeader          string            `db:"id_header" json:"id_header,omitempty"`
+	ExpectedTypes     []string          `db:"expected_types" json:"expected_types"`
+	PollKeyEnc        []byte            `db:"poll_key_enc" json:"-"`
+	PollCursor        *time.Time        `db:"poll_cursor" json:"poll_cursor,omitempty"`
+	MaxSilenceSeconds int               `db:"max_silence_seconds" json:"max_silence_seconds"`
+	LastEventAt       *time.Time        `db:"last_event_at" json:"last_event_at"`
+	CreatedAt         time.Time         `db:"created_at" json:"created_at"`
+	Connection        map[string]string `db:"connection" json:"connection"`
+	SubscribedTypes   []string          `db:"subscribed_types" json:"subscribed_types"`
+	ShapeCursor       string            `db:"shape_cursor" json:"-"`
+	IngestURL         string            `db:"-" json:"ingest_url,omitempty"`
 }
 
 // Endpoint is a URL we deliver to. It listens to one source, or to one customer's events.
@@ -38,6 +41,7 @@ type Endpoint struct {
 	MaxAttempts          int                 `db:"max_attempts" json:"max_attempts"`
 	TimeoutSeconds       int                 `db:"timeout_seconds" json:"timeout_seconds"`
 	ConfirmWithinSeconds int                 `db:"confirm_within_seconds" json:"confirm_within_seconds"`
+	Template             string              `db:"template" json:"template"`
 	Status               string              `db:"status" json:"status"`
 	ConsecutiveFailures  int                 `db:"consecutive_failures" json:"consecutive_failures"`
 	HeldUntil            *time.Time          `db:"held_until" json:"held_until,omitempty"`
@@ -95,6 +99,21 @@ type Issue struct {
 	ResolvedAt *time.Time `db:"resolved_at" json:"resolved_at,omitempty"`
 }
 
+type Key struct {
+	ID        string     `db:"id" json:"id"`
+	Name      string     `db:"name" json:"name"`
+	Role      string     `db:"role" json:"role"`
+	CreatedAt time.Time  `db:"created_at" json:"created_at"`
+	RevokedAt *time.Time `db:"revoked_at" json:"revoked_at,omitempty"`
+}
+
+type Project struct {
+	ID           string    `db:"id" json:"id"`
+	Name         string    `db:"name" json:"name"`
+	MonthlyLimit int64     `db:"monthly_limit" json:"monthly_limit"`
+	CreatedAt    time.Time `db:"created_at" json:"created_at"`
+}
+
 // Job is a claimed delivery with everything needed to send it.
 type Job struct {
 	ID                   string            `db:"id"`
@@ -115,4 +134,5 @@ type Job struct {
 	MaxAttempts          int               `db:"max_attempts"`
 	TimeoutSeconds       int               `db:"timeout_seconds"`
 	ConfirmWithinSeconds int               `db:"confirm_within_seconds"`
+	Template             string            `db:"template"`
 }
