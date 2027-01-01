@@ -50,7 +50,7 @@ type Vault struct {
 }
 
 func NewVault(master string) (*Vault, error) {
-	block, err := aes.NewCipher(HMAC([]byte(master), []byte("hooknetic/encrypt")))
+	block, err := aes.NewCipher(HMAC([]byte(master), []byte("hookento/encrypt")))
 	if err != nil {
 		return nil, err
 	}
@@ -58,7 +58,7 @@ func NewVault(master string) (*Vault, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Vault{aead: aead, signKey: HMAC([]byte(master), []byte("hooknetic/confirm"))}, nil
+	return &Vault{aead: aead, signKey: HMAC([]byte(master), []byte("hookento/confirm"))}, nil
 }
 
 func (v *Vault) Seal(s string) []byte {

@@ -11,19 +11,19 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/dhawalhost/hooknetic/config"
-	"github.com/dhawalhost/hooknetic/delivery"
-	"github.com/dhawalhost/hooknetic/handlers"
-	"github.com/dhawalhost/hooknetic/monitor"
-	"github.com/dhawalhost/hooknetic/repository"
-	"github.com/dhawalhost/hooknetic/routes"
-	"github.com/dhawalhost/hooknetic/utility"
+	"github.com/dhawalhost/hookento/config"
+	"github.com/dhawalhost/hookento/delivery"
+	"github.com/dhawalhost/hookento/handlers"
+	"github.com/dhawalhost/hookento/monitor"
+	"github.com/dhawalhost/hookento/repository"
+	"github.com/dhawalhost/hookento/routes"
+	"github.com/dhawalhost/hookento/utility"
 	"github.com/gin-gonic/gin"
 )
 
 func main() {
 	if err := run(); err != nil {
-		slog.Error("hooknetic stopped", "error", err)
+		slog.Error("hookento stopped", "error", err)
 		os.Exit(1)
 	}
 }
@@ -56,7 +56,7 @@ func run() error {
 	wg.Go(func() { monitor.New(store, vault, cfg.RetentionDays).Run(ctx) })
 	failed := make(chan error, 1)
 	go func() { failed <- srv.ListenAndServe() }()
-	slog.Info("hooknetic listening", "addr", cfg.Addr)
+	slog.Info("hookento listening", "addr", cfg.Addr)
 	select {
 	case err = <-failed:
 		stop()

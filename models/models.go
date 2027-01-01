@@ -2,7 +2,7 @@ package models
 
 import "time"
 
-// AlertsCustomer is the reserved customer whose endpoints receive Hooknetic's own alerts.
+// AlertsCustomer is the reserved customer whose endpoints receive Hookento's own alerts.
 const AlertsCustomer = "_alerts"
 
 // Source is a place webhooks come in from.

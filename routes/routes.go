@@ -1,7 +1,7 @@
 package routes
 
 import (
-	"github.com/dhawalhost/hooknetic/handlers"
+	"github.com/dhawalhost/hookento/handlers"
 	"github.com/gin-gonic/gin"
 )
 

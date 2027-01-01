@@ -1,4 +1,4 @@
-# Hooknetic
+# Hookento
 
 Webhook infrastructure for both directions: receive webhooks from other services, send webhooks to your
 customers, and find the ones that went missing. One Go binary and Postgres.
@@ -16,13 +16,13 @@ customers, and find the ones that went missing. One Go binary and Postgres.
 
 ## Run it
 
-    for k in POSTGRES_PASSWORD HOOKNETIC_SECRET_KEY HOOKNETIC_ADMIN_TOKEN; do echo "$k=$(openssl rand -hex 32)"; done > .env
+    for k in POSTGRES_PASSWORD HOOKENTO_SECRET_KEY HOOKENTO_ADMIN_TOKEN; do echo "$k=$(openssl rand -hex 32)"; done > .env
     docker compose up --build
 
 Keep `.env`: the database password and encryption key have to stay the same between runs. Then create a project:
 
     . ./.env
-    curl localhost:8080/admin/projects -H "Authorization: Bearer $HOOKNETIC_ADMIN_TOKEN" -d '{"name":"demo"}'
+    curl localhost:8080/admin/projects -H "Authorization: Bearer $HOOKENTO_ADMIN_TOKEN" -d '{"name":"demo"}'
 
 Use the returned `api_key` below as `$KEY`.
 
@@ -46,7 +46,7 @@ types your Stripe webhook subscribes to, or every other type will be reported as
 
 ### Confirm processing
 
-With `confirm_within_seconds` set, each request carries a `Hooknetic-Confirm-Url` header. POST to it when the work
+With `confirm_within_seconds` set, each request carries a `Hookento-Confirm-Url` header. POST to it when the work
 is finished. If that doesn't happen in time, an `unconfirmed` issue opens, and
 `POST /v1/replay` with `"status":"unconfirmed"` resends those events.
 
@@ -61,12 +61,12 @@ All routes are in [`routes/routes.go`](routes/routes.go).
 | Variable | Default | |
 |---|---|---|
 | `DATABASE_URL` | required | Postgres |
-| `HOOKNETIC_SECRET_KEY` | required | 32+ characters. Encrypts stored secrets; losing it makes them unreadable. |
-| `HOOKNETIC_ADMIN_TOKEN` | required | 32+ characters. Creates projects. |
-| `HOOKNETIC_PUBLIC_URL` | `http://localhost:8080` | Used in ingest and confirm links |
-| `HOOKNETIC_WORKERS` | `50` | Concurrent sends per instance |
-| `HOOKNETIC_RETENTION_DAYS` | `30` | |
-| `HOOKNETIC_ALLOW_PRIVATE` | `false` | Allows `http://` and private addresses. Development only. |
+| `HOOKENTO_SECRET_KEY` | required | 32+ characters. Encrypts stored secrets; losing it makes them unreadable. |
+| `HOOKENTO_ADMIN_TOKEN` | required | 32+ characters. Creates projects. |
+| `HOOKENTO_PUBLIC_URL` | `http://localhost:8080` | Used in ingest and confirm links |
+| `HOOKENTO_WORKERS` | `50` | Concurrent sends per instance |
+| `HOOKENTO_RETENTION_DAYS` | `30` | |
+| `HOOKENTO_ALLOW_PRIVATE` | `false` | Allows `http://` and private addresses. Development only. |
 
 ## Guarantees and limits
 

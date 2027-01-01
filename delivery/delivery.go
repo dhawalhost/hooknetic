@@ -17,10 +17,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/dhawalhost/hooknetic/models"
-	"github.com/dhawalhost/hooknetic/providers"
-	"github.com/dhawalhost/hooknetic/repository"
-	"github.com/dhawalhost/hooknetic/utility"
+	"github.com/dhawalhost/hookento/models"
+	"github.com/dhawalhost/hookento/providers"
+	"github.com/dhawalhost/hookento/repository"
+	"github.com/dhawalhost/hookento/utility"
 )
 
 // schedule spaces the default ten attempts over roughly two days.
@@ -124,14 +124,14 @@ func (w *Worker) send(ctx context.Context, j models.Job) (o repository.Outcome) 
 		}
 	}
 	req.Header.Set("Content-Type", j.ContentType)
-	req.Header.Set("User-Agent", "Hooknetic/1.0")
+	req.Header.Set("User-Agent", "Hookento/1.0")
 	req.Header.Set("webhook-id", j.EventID)
 	req.Header.Set("webhook-timestamp", ts)
 	req.Header.Set("webhook-signature", strings.Join(sigs, " "))
-	req.Header.Set("Hooknetic-Event-Type", j.EventType)
-	req.Header.Set("Hooknetic-Attempt", strconv.Itoa(j.Attempts))
+	req.Header.Set("Hookento-Event-Type", j.EventType)
+	req.Header.Set("Hookento-Attempt", strconv.Itoa(j.Attempts))
 	if j.ConfirmWithinSeconds > 0 {
-		req.Header.Set("Hooknetic-Confirm-Url", w.PublicURL+"/confirm/"+j.ID+"/"+w.Vault.ConfirmSig(j.ID))
+		req.Header.Set("Hookento-Confirm-Url", w.PublicURL+"/confirm/"+j.ID+"/"+w.Vault.ConfirmSig(j.ID))
 	}
 	res, err := w.Client.Do(req)
 	if err != nil {

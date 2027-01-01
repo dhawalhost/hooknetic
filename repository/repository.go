@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dhawalhost/hooknetic/models"
-	"github.com/dhawalhost/hooknetic/utility"
+	"github.com/dhawalhost/hookento/models"
+	"github.com/dhawalhost/hookento/utility"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )

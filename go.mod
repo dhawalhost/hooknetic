@@ -1,4 +1,4 @@
-module github.com/dhawalhost/hooknetic
+module github.com/dhawalhost/hookento
 
 go 1.26.0
 

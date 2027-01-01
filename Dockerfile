@@ -3,9 +3,9 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 go build -trimpath -o /hooknetic ./cmd
+RUN CGO_ENABLED=0 go build -trimpath -o /hookento ./cmd
 
 FROM gcr.io/distroless/static:nonroot
-COPY --from=build /hooknetic /hooknetic
+COPY --from=build /hookento /hookento
 EXPOSE 8080
-ENTRYPOINT ["/hooknetic"]
+ENTRYPOINT ["/hookento"]

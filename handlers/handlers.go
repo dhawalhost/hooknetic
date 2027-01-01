@@ -12,12 +12,12 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/dhawalhost/hooknetic/config"
-	"github.com/dhawalhost/hooknetic/models"
-	"github.com/dhawalhost/hooknetic/monitor"
-	"github.com/dhawalhost/hooknetic/providers"
-	"github.com/dhawalhost/hooknetic/repository"
-	"github.com/dhawalhost/hooknetic/utility"
+	"github.com/dhawalhost/hookento/config"
+	"github.com/dhawalhost/hookento/models"
+	"github.com/dhawalhost/hookento/monitor"
+	"github.com/dhawalhost/hookento/providers"
+	"github.com/dhawalhost/hookento/repository"
+	"github.com/dhawalhost/hookento/utility"
 	"github.com/gin-gonic/gin"
 )
 

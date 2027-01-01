@@ -9,10 +9,10 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/dhawalhost/hooknetic/models"
-	"github.com/dhawalhost/hooknetic/providers"
-	"github.com/dhawalhost/hooknetic/repository"
-	"github.com/dhawalhost/hooknetic/utility"
+	"github.com/dhawalhost/hookento/models"
+	"github.com/dhawalhost/hookento/providers"
+	"github.com/dhawalhost/hookento/repository"
+	"github.com/dhawalhost/hookento/utility"
 )
 
 type Monitor struct {

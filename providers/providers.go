@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dhawalhost/hooknetic/utility"
+	"github.com/dhawalhost/hookento/utility"
 )
 
 const tolerance = 5 * time.Minute

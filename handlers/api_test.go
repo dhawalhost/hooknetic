@@ -16,15 +16,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dhawalhost/hooknetic/config"
-	"github.com/dhawalhost/hooknetic/delivery"
-	"github.com/dhawalhost/hooknetic/handlers"
-	"github.com/dhawalhost/hooknetic/models"
-	"github.com/dhawalhost/hooknetic/monitor"
-	"github.com/dhawalhost/hooknetic/providers"
-	"github.com/dhawalhost/hooknetic/repository"
-	"github.com/dhawalhost/hooknetic/routes"
-	"github.com/dhawalhost/hooknetic/utility"
+	"github.com/dhawalhost/hookento/config"
+	"github.com/dhawalhost/hookento/delivery"
+	"github.com/dhawalhost/hookento/handlers"
+	"github.com/dhawalhost/hookento/models"
+	"github.com/dhawalhost/hookento/monitor"
+	"github.com/dhawalhost/hookento/providers"
+	"github.com/dhawalhost/hookento/repository"
+	"github.com/dhawalhost/hookento/routes"
+	"github.com/dhawalhost/hookento/utility"
 	"github.com/gin-gonic/gin"
 )
 
@@ -226,7 +226,7 @@ func TestReceiveVerifiesDedupesForwards(t *testing.T) {
 	if len(h) != 1 || !bytes.Equal(h[0].body, body) {
 		t.Fatalf("want one byte-identical forward, got %d", len(h))
 	}
-	if h[0].h.Get("Cookie") != "" || h[0].h.Get("X-Hub-Signature-256") == "" || h[0].h.Get("Hooknetic-Event-Type") != "issues.opened" {
+	if h[0].h.Get("Cookie") != "" || h[0].h.Get("X-Hub-Signature-256") == "" || h[0].h.Get("Hookento-Event-Type") != "issues.opened" {
 		t.Fatalf("headers: %v", h[0].h)
 	}
 }
@@ -348,10 +348,10 @@ func TestConfirmation(t *testing.T) {
 		return r.call("GET", "/v1/stats", nil, 200)["last_24_hours"].(M)["succeeded"] == 2.0
 	})
 	for _, h := range s.all() {
-		if h.h.Get("Hooknetic-Event-Type") == "a" {
-			q, _ := http.NewRequest("POST", h.h.Get("Hooknetic-Confirm-Url"), nil)
+		if h.h.Get("Hookento-Event-Type") == "a" {
+			q, _ := http.NewRequest("POST", h.h.Get("Hookento-Confirm-Url"), nil)
 			r.do(q, 204)
-			q, _ = http.NewRequest("POST", h.h.Get("Hooknetic-Confirm-Url")+"0", nil)
+			q, _ = http.NewRequest("POST", h.h.Get("Hookento-Confirm-Url")+"0", nil)
 			r.do(q, 404)
 		}
 	}
