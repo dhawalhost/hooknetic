@@ -13,18 +13,18 @@ customers, and find the ones that went missing. One Go binary and Postgres.
 | Deliver | Retries with backoff, `Retry-After`, per-endpoint rate limits, optional strict ordering, a hold on failing endpoints, private-network blocking. |
 | Recover | Single and bulk replay. Stripe, GitHub and Shopify orders are checked for events that never arrived; for any other sender, post its event list to `/reconcile`. |
 | Watch | Issues for webhooks removed or switched off at the sender, dropped event types, silent sources, changed payload formats, bad signatures, failing endpoints, and events accepted but never confirmed as processed. Alerts go out as webhooks. |
-| Manage | Dashboard, a portal your customers can use for their own endpoints, API keys with roles, monthly limits, and a command that forwards events to your machine. |
+| Manage | Dashboard with user accounts, project roles and invitations, a portal your customers can use for their own endpoints, API keys with roles, monthly limits, and a command that forwards events to your machine. |
 
 ## Run it
 
-    for k in POSTGRES_PASSWORD HOOKENTO_SECRET_KEY HOOKENTO_ADMIN_TOKEN; do echo "$k=$(openssl rand -hex 32)"; done > .env
+    for k in POSTGRES_PASSWORD APP_SECRET_KEY APP_ADMIN_TOKEN; do echo "$k=$(openssl rand -hex 32)"; done > .env
     docker compose up --build
 
 Keep `.env`: the database password and encryption key have to stay the same between runs. Open http://localhost:8080 for
-the dashboard and create a project with the admin token from `.env`, or use the API:
+the dashboard and create an account with the admin token from `.env`. To use only the API instead:
 
     . ./.env
-    curl localhost:8080/admin/projects -H "Authorization: Bearer $HOOKENTO_ADMIN_TOKEN" -d '{"name":"demo"}'
+    curl localhost:8080/admin/projects -H "Authorization: Bearer $APP_ADMIN_TOKEN" -d '{"name":"demo"}'
 
 Use the returned `api_key` below as `$KEY`.
 
@@ -94,19 +94,52 @@ token: `PATCH /admin/projects/{id}` and `{"monthly_limit":100000}`. At the limit
 
 Create an endpoint with `"customer":"_alerts"`.
 
-All routes are in [`routes/routes.go`](routes/routes.go).
+All routes are in [`internal/handler/routes.go`](internal/handler/routes.go). Results come as `{"success":true,"data":...}` and errors as
+`{"code":"...","message":"..."}`. See [ARCHITECTURE.md](ARCHITECTURE.md) for how the code is organised.
 
 ## Configuration
 
 | Variable | Default | |
 |---|---|---|
-| `DATABASE_URL` | required | Postgres |
-| `HOOKENTO_SECRET_KEY` | required | 32+ characters. Encrypts stored secrets; losing it makes them unreadable. |
-| `HOOKENTO_ADMIN_TOKEN` | required | 32+ characters. Creates projects. |
-| `HOOKENTO_PUBLIC_URL` | `http://localhost:8080` | Used in ingest and confirm links |
-| `HOOKENTO_WORKERS` | `50` | Concurrent sends per instance |
-| `HOOKENTO_RETENTION_DAYS` | `30` | |
-| `HOOKENTO_ALLOW_PRIVATE` | `false` | Allows `http://` and private addresses. Development only. |
+| `APP_DATABASE_DSN` | required | Postgres |
+| `APP_SECRET_KEY` | required | 32+ characters. Encrypts stored secrets; losing it makes them unreadable. |
+| `APP_ADMIN_TOKEN` | required | 32+ characters. Creates projects. |
+| `APP_PUBLIC_URL` | `http://localhost:8080` | Used in ingest and confirm links |
+| `APP_WORKERS` | `50` | Concurrent sends per instance |
+| `APP_RETENTION_DAYS` | `30` | |
+| `APP_OPEN_SIGNUP` | `false` | Lets anyone create an account. Otherwise people need an invitation or the admin token. |
+| `APP_FREE_EVENTS` | `0` | Monthly event limit for projects that users create. 0 means no limit. |
+| `APP_LICENSE` | | Licence key. Without one, sending is limited to 1,000 events a month. |
+| `APP_ALLOW_PRIVATE` | `false` | Allows `http://` and private addresses. Development only. |
+| `APP_METRICS_ADDR` | | Serves Prometheus metrics at `/metrics` on a separate address, such as `:9090`. Keep it private. |
+
+Settings from gokit also work, such as `APP_SERVER_ADDR`, `APP_LOG_LEVEL`, `APP_DATABASE_MAX_OPEN_CONNS` and `APP_TELEMETRY_ENABLED`.
+Health checks are at `/health/live` and `/health/ready`.
+
+## Hosting it for customers
+
+Set `APP_OPEN_SIGNUP=true`, `APP_FREE_EVENTS` to your free tier, and `APP_PUBLIC_URL` to an `https://`
+address. Raise one project's limit with `PATCH /admin/projects/{id}`.
+
+No email is sent yet, so addresses aren't verified. When someone forgets their password, check who they are, then make a
+one-hour link: `POST /admin/reset-links` with the admin token and `{"email":"..."}`.
+
+Your own hosted copy needs a licence key too, or it stops sending after 1,000 events a month. Issue yourself one as below.
+
+## Licence keys
+
+Every copy of Hookento checks for a licence key. Set up once:
+
+1. Run `go run ./cmd/hookento license keys -private ~/hookento-private.key`. Back that file up somewhere safe, and never commit it.
+2. Put the public key it prints in `internal/license/public.key`, and commit that.
+
+Then, for each customer who self-hosts:
+
+    go run ./cmd/hookento license issue -private ~/hookento-private.key -customer "Acme" -days 365
+
+They set the result as `APP_LICENSE` and restart. Keys are checked on the customer's own server and nothing is sent anywhere,
+so a key can't be cancelled before it expires. After expiry there are 14 days of grace. Without a current key, sending is
+limited to 1,000 events a month, and receiving, forwarding and recovery carry on.
 
 ## Guarantees and limits
 
@@ -119,15 +152,22 @@ All routes are in [`routes/routes.go`](routes/routes.go).
 
 ## Not built yet
 
-1. User accounts, team roles and single sign-on. Access is by API key today.
-2. Billing
-3. SQS, Kafka and Pub/Sub destinations
-4. Client SDKs. Any Standard Webhooks library can verify what Hookento sends.
-5. Recreating a removed webhook at the sender. Hookento tells you, but only holds read access.
-6. Shopify recovery for anything other than orders
+1. Billing and paid plans
+2. Email: verifying addresses, sending invitations, self-service password resets
+3. Two-factor sign-in, single sign-on and an audit log
+4. SQS, Kafka and Pub/Sub destinations
+5. Client SDKs. Any Standard Webhooks library can verify what Hookento sends.
+6. Recreating a removed webhook at the sender. Hookento tells you, but only holds read access.
+7. Shopify recovery for anything other than orders
 
 ## Tests
 
     TEST_DATABASE_URL=postgres://... go test -race ./...
 
 The tests empty the database they are pointed at.
+
+## Licence
+
+Hookento is source-available under the [Elastic License 2.0](LICENSE). You can read, change and run it. You can't offer it to
+others as a hosted or managed service, and you can't remove or get around the licence key check. Versions released before this
+change stay under MIT; see [NOTICE](NOTICE).

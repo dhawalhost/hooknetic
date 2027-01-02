@@ -22,3 +22,7 @@ go.work
 
 # Local secrets
 .env
+bin/
+
+# Licence signing keys must never be committed
+*private.key
